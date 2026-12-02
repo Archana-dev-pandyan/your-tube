@@ -31,25 +31,28 @@ const Channeldialogue = ({
   const router = useRouter();
 
   const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-  });
+  name: "",
+  description: "",
+  location: "",
+});
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (channeldata && mode === "edit") {
-      setFormData({
-        name: channeldata.name || "",
-        description: channeldata.description || "",
-      });
-    } else {
-      setFormData({
-        name: user?.name || "",
-        description: "",
-      });
-    }
+  setFormData({
+    name: channeldata.channelname || "",
+    description: channeldata.description || "",
+    location: channeldata.location || user?.location || "",
+  });
+} else {
+  setFormData({
+    name: user?.name || "",
+    description: "",
+    location: user?.location || "",
+  });
+}
   }, [channeldata, mode, user]);
 
   const handleChange = (
@@ -78,9 +81,10 @@ const Channeldialogue = ({
       setIsSubmitting(true);
 
       const payload = {
-        channelname: formData.name.trim(),
-        description: formData.description,
-      };
+  channelname: formData.name.trim(),
+  description: formData.description,
+  location: formData.location.trim(),
+};
 
       const response = await axiosInstance.patch(
         `/user/update/${user._id}`,
@@ -138,6 +142,16 @@ const Channeldialogue = ({
               placeholder="Tell viewers about your channel..."
             />
           </div>
+          <div className="space-y-2">
+  <Label htmlFor="location">Your Location</Label>
+  <Input
+    id="location"
+    name="location"
+    value={formData.location}
+    onChange={handleChange}
+    placeholder="Enter your city, e.g. Mumbai, Maharashtra"
+  />
+</div>
 
           {error && (
             <p className="text-sm text-red-500">{error}</p>

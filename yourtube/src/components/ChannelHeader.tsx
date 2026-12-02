@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
+import Channeldialogue from "./Channeldialogue";
 
 const ChannelHeader = ({ channel, user }: any) => {
   const [isSubscribed, setIsSubscribed] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
   return (
     <div className="w-full">
       {/* Banner */}
@@ -30,20 +32,32 @@ const ChannelHeader = ({ channel, user }: any) => {
             )}
           </div>
 
-          {user && user?._id !== channel?._id && (
-            <div className="flex gap-2">
-              <Button
-                onClick={() => setIsSubscribed(!isSubscribed)}
-                variant={isSubscribed ? "outline" : "default"}
-                className={
-                  isSubscribed ? "bg-gray-100" : "bg-red-600 hover:bg-red-700"
-                }
-              >
-                {isSubscribed ? "Subscribed" : "Subscribe"}
-              </Button>
-            </div>
-          )}
+          {user && (
+  <div className="flex gap-2">
+    {user._id === channel?._id ? (
+      <Button onClick={() => setIsEditOpen(true)}>
+        Edit Channel
+      </Button>
+    ) : (
+      <Button
+        onClick={() => setIsSubscribed(!isSubscribed)}
+        variant={isSubscribed ? "outline" : "default"}
+        className={
+          isSubscribed ? "bg-gray-100" : "bg-red-600 hover:bg-red-700"
+        }
+      >
+        {isSubscribed ? "Subscribed" : "Subscribe"}
+      </Button>
+    )}
+  </div>
+)}
         </div>
+        <Channeldialogue
+  isopen={isEditOpen}
+  onclose={() => setIsEditOpen(false)}
+  channeldata={channel}
+  mode="edit"
+/>
       </div>
     </div>
   );

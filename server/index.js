@@ -1,3 +1,4 @@
+import { fileURLToPath } from "url";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -8,14 +9,32 @@ import videoroutes from "./routes/video.js";
 import likeroutes from "./routes/like.js";
 import watchlaterroutes from "./routes/watchlater.js";
 import historyrroutes from "./routes/history.js";
+import path from "path";
 import commentroutes from "./routes/comment.js";
 dotenv.config();
 const app = express();
-import path from "path";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const uploadsPath = path.join(__dirname, "uploads");
+
+console.log("Uploads folder:", uploadsPath);
+
 app.use(cors());
 app.use(express.json({ limit: "30mb", extended: true }));
 app.use(express.urlencoded({ limit: "30mb", extended: true }));
-app.use("/uploads", express.static(path.resolve("uploads")));
+app.use("/uploads", express.static(uploadsPath));
+import fs from "fs";
+
+const videoFile =
+  "1793269711723-2025-06-25T06-09-29.296Z-vdo.mp4";
+
+console.log("Uploads folder:", uploadsPath);
+console.log(
+  "Old video exists:",
+  fs.existsSync(path.join(uploadsPath, videoFile))
+);
 app.get("/", (req, res) => {
   res.send("You tube backend is working");
 });
