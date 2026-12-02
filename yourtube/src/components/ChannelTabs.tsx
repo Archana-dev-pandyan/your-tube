@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Button } from "./ui/button";
-const tabs = [
+
+const baseTabs = [
   { id: "home", label: "Home" },
   { id: "videos", label: "Videos" },
   { id: "shorts", label: "Shorts" },
@@ -8,8 +9,21 @@ const tabs = [
   { id: "community", label: "Community" },
   { id: "about", label: "About" },
 ];
-const ChannelTabs = () => {
-  const [activeTab, setActiveTab] = useState("videos");
+
+const ChannelTabs = ({
+  activeTab: controlledTab,
+  onTabChange,
+  isOwner = false,
+}: any) => {
+  const [internalTab, setInternalTab] = useState("videos");
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = onTabChange ?? setInternalTab;
+
+  // Only the channel owner sees the Downloads tab
+  const tabs = isOwner
+    ? [...baseTabs, { id: "downloads", label: "Downloads" }]
+    : baseTabs;
+
   return (
     <div className="border-b px-4">
       <div className="flex gap-8 overflow-x-auto">
@@ -18,7 +32,9 @@ const ChannelTabs = () => {
             key={tab.id}
             variant="ghost"
             className={`px-0 py-4 border-b-2 rounded-none ${
-              activeTab === tab.id ? "border-black text-black" : "border-transparent text-gray-600 hover:text-black"
+              activeTab === tab.id
+                ? "border-black text-black"
+                : "border-transparent text-gray-600 hover:text-black"
             }`}
             onClick={() => setActiveTab(tab.id)}
           >

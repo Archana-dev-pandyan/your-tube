@@ -15,7 +15,7 @@ const verifyToken = async (req, res, next) => {
 
     const decodedToken = await adminAuth.verifyIdToken(token);
 
-    req.firebaseUser = decodedToken;
+      req.firebaseUser = decodedToken;
 
     next();
   } catch (error) {

@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { getDeviceId } from "@/lib/deviceId";
 import React, { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -21,6 +23,7 @@ const VideoInfo = ({ video }: any) => {
   const [showFullDescription, setShowFullDescription] = useState(false);
   const { user } = useUser();
   const [isWatchLater, setIsWatchLater] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   // const user: any = {
   //   id: "1",
@@ -111,6 +114,40 @@ const VideoInfo = ({ video }: any) => {
       console.log(error);
     }
   };
+  const handleDownload = async () => {
+  if (!user) {
+    toast.error("Please sign in to download videos.");
+    return;
+  }
+
+  try {
+    setIsDownloading(true);
+
+    const res = await axiosInstance.post(
+      `/download/start/${video._id}`,
+      {},
+      { headers: { "x-device-id": getDeviceId() } }
+    );
+
+    const base =
+      process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5000";
+
+    // Browser downloads the file from the short-lived signed link
+    const link = document.createElement("a");
+    link.href = `${base}${res.data.url}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    toast.success("Download started");
+  } catch (error: any) {
+    toast.error(
+      error?.response?.data?.message || "Download failed. Please try again."
+    );
+  } finally {
+    setIsDownloading(false);
+  }
+};
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{video.videotitle}</h1>
@@ -175,13 +212,15 @@ const VideoInfo = ({ video }: any) => {
             <Share className="w-5 h-5 mr-2" />
             Share
           </Button>
-          <Button
+                    <Button
             variant="ghost"
             size="sm"
             className="bg-gray-100 rounded-full"
+            onClick={handleDownload}
+            disabled={isDownloading}
           >
             <Download className="w-5 h-5 mr-2" />
-            Download
+            {isDownloading ? "Preparing..." : "Download"}
           </Button>
           <Button
             variant="ghost"

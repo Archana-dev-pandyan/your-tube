@@ -22,6 +22,14 @@ const userschema = mongoose.Schema({
     enum: ["user", "admin"],
     default: "user",
   },
+    // Subscription (used by downloads now, payments in Task 3)
+  plan: {
+    type: String,
+    enum: ["free", "bronze", "silver", "gold"],
+    default: "free",
+  },
+  planExpiry: { type: Date, default: null },
 });
+
 
 export default mongoose.model("user", userschema);

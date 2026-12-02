@@ -1039,11 +1039,11 @@ const languageMap = {
       cached: false,
     });
 
-} catch (error) {
-  console.error("Translation error:", error);
+  } catch (error) {
+    console.error("Translation error:", error);
 
-  alert("Unable to translate comment. Please try again.");
-} finally {
-  setTranslatingCommentId(null);
-}
-}
+    return res.status(500).json({
+      message: "Unable to translate comment. Please try again.",
+    });
+  }
+};
