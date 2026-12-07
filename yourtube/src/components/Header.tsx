@@ -127,6 +127,9 @@ const Header = () => {
                                 <DropdownMenuItem asChild>
                   <Link href="/downloads">Downloads</Link>
                 </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
+                  <Link href="/subscription">Subscription</Link>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={logout}>Sign out</DropdownMenuItem>
               </DropdownMenuContent>

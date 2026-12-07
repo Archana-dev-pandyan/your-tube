@@ -5,7 +5,7 @@ import path from "path";
 import jwt from "jsonwebtoken";
 import UAParser from "ua-parser-js";
 import { fileURLToPath } from "url";
-import { DAILY_DOWNLOADS } from "../config/plans.js";
+import { DAILY_DOWNLOADS, PLAN_RANK } from "../config/plans.js";
 import download from "../Modals/download.js";
 import downloadQuota from "../Modals/downloadQuota.js";
 import users from "../Modals/Auth.js";
@@ -111,6 +111,11 @@ export const startDownload = async (req, res) => {
     const videoDoc = await video.findById(req.params.videoId);
     if (!videoDoc) {
       return res.status(404).json({ message: "Video not found" });
+    }
+        if (PLAN_RANK[plan] < PLAN_RANK[videoDoc.requiredPlan || "free"]) {
+      return res.status(403).json({
+        message: `This is a ${videoDoc.requiredPlan} plan video. Please upgrade to download it.`,
+      });
     }
 
     const filePath = resolveVideoPath(videoDoc);

@@ -1,3 +1,6 @@
+import "dotenv/config";
+import subscriptionroutes from "./routes/subscription.js";
+import { startExpiryJob } from "./jobs/expireSubscriptions.js";
 import { fileURLToPath } from "url";
 import express from "express";
 import cors from "cors";
@@ -54,6 +57,8 @@ app.use("/watch", watchlaterroutes);
 app.use("/history", historyrroutes);
 app.use("/comment", commentroutes);
 app.use("/download", downloadroutes);
+app.use("/subscription", subscriptionroutes);
+startExpiryJob();
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
