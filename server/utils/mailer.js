@@ -3,6 +3,7 @@ import nodemailer from "nodemailer";
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS },
+  tls: { rejectUnauthorized: process.env.MAIL_ALLOW_SELF_SIGNED !== "true" },
 });
 
 export const sendInvoiceMail = async (to, sub) => {
@@ -23,6 +24,22 @@ export const sendInvoiceMail = async (to, sub) => {
     from: process.env.MAIL_USER,
     to,
     subject: `Your YourTube invoice ${sub.invoiceNumber}`,
+    html,
+  });
+};
+
+export const sendOtpMail = async (to, otp, reasons = []) => {
+  const html = `
+    <h2>Your verification code</h2>
+    <p style="font-size:28px;letter-spacing:6px"><b>${otp}</b></p>
+    <p>It expires in 10 minutes.</p>
+    <p>We asked for it because: ${reasons.join(", ")}.</p>
+    <p>If this wasn't you, ignore this email and secure your Google account.</p>`;
+
+  await transporter.sendMail({
+    from: process.env.MAIL_USER,
+    to,
+    subject: "Your YourTube verification code",
     html,
   });
 };

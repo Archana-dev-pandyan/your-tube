@@ -1,3 +1,4 @@
+import OtpDialog from "@/components/OtpDialog";
 import Header from "@/components/Header";
 import Sidebar from "@/components/Sidebar";
 import { Toaster } from "@/components/ui/sonner";
@@ -11,6 +12,7 @@ export default function App({ Component, pageProps }: AppProps) {
         <title>Your-Tube Clone</title>
         <Header />
         <Toaster />
+        <OtpDialog />
         <div className="flex">
           <Sidebar />
           <Component {...pageProps} />

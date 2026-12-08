@@ -1,4 +1,4 @@
-import { Bell, Menu, Mic, Search, User, VideoIcon } from "lucide-react";
+import { Bell, Menu, Mic, Search, User, VideoIcon, Moon, Sun } from "lucide-react";
 import React, { useState } from "react";
 import { Button } from "./ui/button";
 import Link from "next/link";
@@ -16,7 +16,7 @@ import { useRouter } from "next/router";
 import { useUser } from "@/lib/AuthContext";
 
 const Header = () => {
-  const { user, logout, handlegooglesignin } = useUser();
+ const { user, logout, handlegooglesignin, changeTheme } = useUser();
   // const user: any = {
   //   id: "1",
   //   name: "John Doe",
@@ -80,9 +80,21 @@ const Header = () => {
       <div className="flex items-center gap-2">
         {user ? (
           <>
-            <Button variant="ghost" size="icon">
-              <VideoIcon className="w-6 h-6" />
+            
+                          <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => changeTheme(user.theme === "dark" ? "light" : "dark")}
+              title="Switch theme"
+            >
+              {user.theme === "dark" ? (
+                <Sun className="w-6 h-6" />
+              ) : (
+                <Moon className="w-6 h-6" />
+              )}
             </Button>
+              <VideoIcon className="w-6 h-6" />
+            
             <Button variant="ghost" size="icon">
               <Bell className="w-6 h-6" />
             </Button>
@@ -129,6 +141,9 @@ const Header = () => {
                 </DropdownMenuItem>
                                 <DropdownMenuItem asChild>
                   <Link href="/subscription">Subscription</Link>
+                </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
+                  <Link href="/security">Account security</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={logout}>Sign out</DropdownMenuItem>

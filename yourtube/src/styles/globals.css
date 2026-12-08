@@ -3,6 +3,16 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+html.dark { color-scheme: dark; }
+.dark body { background-color: #0f0f0f; color: #f1f1f1; }
+.dark .bg-white { background-color: #0f0f0f; }
+.dark .text-black, .dark .text-gray-900 { color: #f1f1f1; }
+.dark .bg-gray-50, .dark .bg-gray-100 { background-color: #1f1f1f; }
+.dark .bg-gray-300 { background-color: #3a3a3a; }
+.dark .text-gray-500, .dark .text-gray-600, .dark .text-gray-700 { color: #aaaaaa; }
+.dark .border, .dark .border-b, .dark .border-r, .dark .border-t { border-color: #303030; }
+.dark .hover\:bg-gray-100:hover { background-color: #2a2a2a; }
+.dark input, .dark textarea, .dark select { background-color: #1a1a1a; color: #f1f1f1; }
 
 :root {
   --background: oklch(1 0 0);

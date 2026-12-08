@@ -22,6 +22,8 @@ const userschema = mongoose.Schema({
     enum: ["user", "admin"],
     default: "user",
   },
+    theme: { type: String, enum: ["light", "dark"], default: null },
+  themeSource: { type: String, enum: ["auto", "manual"], default: "auto" },
     // Subscription (used by downloads now, payments in Task 3)
   plan: {
     type: String,
