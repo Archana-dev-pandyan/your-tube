@@ -1,4 +1,5 @@
 import "dotenv/config";
+import progressroutes from "./routes/progress.js";
 import subscriptionroutes from "./routes/subscription.js";
 import { startExpiryJob } from "./jobs/expireSubscriptions.js";
 import { fileURLToPath } from "url";
@@ -12,6 +13,9 @@ import videoroutes from "./routes/video.js";
 import likeroutes from "./routes/like.js";
 import watchlaterroutes from "./routes/watchlater.js";
 import historyrroutes from "./routes/history.js";
+import http from "http";
+import callroutes from "./routes/call.js";
+import { initSignaling } from "./sockets/signaling.js";
 import path from "path";
 import commentroutes from "./routes/comment.js";
 import downloadroutes from "./routes/download.js";
@@ -58,10 +62,17 @@ app.use("/history", historyrroutes);
 app.use("/comment", commentroutes);
 app.use("/download", downloadroutes);
 app.use("/subscription", subscriptionroutes);
+app.use("/progress", progressroutes);
+app.use("/call", callroutes);
+
+
 startExpiryJob();
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
+const server = http.createServer(app);
+initSignaling(server);
+
+server.listen(PORT, () => {
   console.log(`server running on port ${PORT}`);
 });
 

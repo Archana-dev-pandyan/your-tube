@@ -114,6 +114,8 @@ const commentSchema = new mongoose.Schema(
       default: 0,
     },
 
+    flaggedForReview: { type: Boolean, default: false },
+
     deletedAt: {
       type: Date,
       default: null,

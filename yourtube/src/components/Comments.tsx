@@ -139,6 +139,18 @@ const [isSearchingEditMentions, setIsSearchingEditMentions] = useState(false);
 const [selectedEditMentionUsers, setSelectedEditMentionUsers] =
   useState<MentionUser[]>([]);
 
+  const [errors, setErrors] = useState<Record<string, string>>({});
+const setError = (key: string, message: string) =>
+  setErrors((prev) => ({ ...prev, [key]: message }));
+const clearError = (key: string) =>
+  setErrors((prev) => {
+    const next = { ...prev };
+    delete next[key];
+    return next;
+  });
+const errText = (error: any, fallback: string) =>
+  error?.response?.data?.message || fallback;
+
 
 const [mentionQuery, setMentionQuery] = useState<string | null>(null);
 const [mentionUsers, setMentionUsers] = useState<MentionUser[]>([]);
@@ -348,12 +360,15 @@ useEffect(() => {
 
   // POST COMMENT
  
+
 const handleSubmitComment = async () => {
   if (!user || !newComment.trim()) return;
 
-  if (isCaptchaRequired && !captchaToken) {
+    if (isCaptchaRequired && !captchaToken) {
+    setError("new", "Please complete the CAPTCHA to continue.");
     return;
   }
+  clearError("new");
 
   setIsSubmitting(true);
 
@@ -378,38 +393,32 @@ const handleSubmitComment = async () => {
     setIsCaptchaRequired(false);
     captchaRef.current?.reset();
 
-  } catch (error) {
-    const apiError = error as {
-      response?: {
-        status?: number;
-        data?: {
-          message?: string;
-          captchaRequired?: boolean;
-        };
-      };
-    };
+  } catch (error: any) {
+    setError("new", errText(error, "Unable to post your comment."));
+    const message =
+      error.response?.data?.message ||
+      "Unable to add comment. Please try again.";
 
-    if (apiError.response?.data?.captchaRequired) {
+    if (error.response?.data?.captchaRequired) {
       setIsCaptchaRequired(true);
     }
 
     if (
       isCaptchaRequired &&
-      apiError.response?.status === 400
+      error.response?.status === 400
     ) {
       setCaptchaToken(null);
       captchaRef.current?.reset();
     }
 
-    console.error(
-      "Error adding comment:",
-      apiError.response?.data?.message || error
-    );
+    alert(message);
+    console.error("Error adding comment:", message);
 
   } finally {
     setIsSubmitting(false);
   }
 };
+
 
 
   // START EDITING
@@ -431,6 +440,9 @@ const handleSubmitComment = async () => {
 
   // SAVE EDITED COMMENT
   
+
+const [isUpdatingComment, setIsUpdatingComment] = useState(false);
+
 const handleUpdateComment = async () => {
   if (!editText.trim() || !editingCommentId) return;
 
@@ -438,10 +450,12 @@ const handleUpdateComment = async () => {
     (c) => c._id === editingCommentId
   );
 
-  if (!editingComment?.updatedAt) {
-    console.error("Original comment timestamp not found");
-    return;
-  }
+  if (!editingComment) {
+  setError(`edit-${editingCommentId}`, "Comment not found. Please refresh and try again.");
+  return;
+}
+
+  setIsUpdatingComment(true);
 
   try {
     const res = await axiosInstance.post(
@@ -449,7 +463,7 @@ const handleUpdateComment = async () => {
       {
         commentbody: editText.trim(),
         mentions: selectedEditMentionIds,
-        expectedUpdatedAt: editingComment.updatedAt,
+     expectedEditCount: editingComment.editHistory?.length || 0,
       }
     );
 
@@ -469,11 +483,20 @@ const handleUpdateComment = async () => {
       setEditingCommentId(null);
       setEditText("");
     }
-  } catch (error: any) {
-    console.log("Edit status:", error.response?.status);
-    console.log("Edit error:", error.response?.data);
+
+      } catch (error: any) {
+    if (error?.response?.status === 409) {
+      setError(`edit-${editingCommentId}`, "This comment was changed elsewhere. It has been refreshed. Please edit again.");
+      await loadComments();
+      setEditingCommentId(null);
+    } else {
+      setError(`edit-${editingCommentId}`, errText(error, "Unable to save your edit."));
+    }
+  }finally {
+    setIsUpdatingComment(false);
   }
 };
+
 
 
   // DELETE COMMENT
@@ -503,9 +526,9 @@ const handleDelete = async (id: string) => {
         return updated;
       });
     }
-  } catch (error) {
-    console.error("Error deleting comment:", error);
-  }
+ } catch (error: any) {
+  alert(errText(error, "Unable to delete this comment."));
+}
 };
 // REPORT COMMENT OR REPLY
 const handleReportSubmit = async (commentId: string) => {
@@ -630,6 +653,15 @@ const handleTranslate = async (commentId: string) => {
 const handleReplySubmit = async (parentCommentId: string) => {
   if (!user || !replyText.trim()) return;
 
+  if (isCaptchaRequired && !captchaToken) {
+    setError(
+      `reply-${parentCommentId}`,
+      "Please complete the CAPTCHA to continue."
+    );
+    return;
+  }
+
+  clearError(`reply-${parentCommentId}`);
   setIsSubmittingReply(true);
 
   try {
@@ -638,6 +670,7 @@ const handleReplySubmit = async (parentCommentId: string) => {
       {
         commentbody: replyText.trim(),
         mentions: selectedReplyMentionIds,
+        captchaToken: isCaptchaRequired ? captchaToken : null,
       }
     );
 
@@ -652,8 +685,20 @@ const handleReplySubmit = async (parentCommentId: string) => {
     setReplyMentionUsers([]);
     setReplyMentionStartIndex(-1);
 
-  } catch (error) {
-    console.error("Error posting reply:", error);
+    setCaptchaToken(null);
+    setIsCaptchaRequired(false);
+    captchaRef.current?.reset();
+
+  } catch (error: any) {
+    if (error?.response?.data?.captchaRequired) {
+      setIsCaptchaRequired(true);
+    }
+
+    setError(
+      `reply-${parentCommentId}`,
+      errText(error, "Unable to post your reply.")
+    );
+
   } finally {
     setIsSubmittingReply(false);
   }
@@ -848,6 +893,10 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
     return <div>Loading comments...</div>;
   }
 
+  const EDIT_WINDOW_MS = 30 * 60 * 1000;
+
+const withinEditWindow = (c: Comment) =>
+  Date.now() - new Date(c.commentedon).getTime() < EDIT_WINDOW_MS;
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between mb-4">
@@ -958,8 +1007,11 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
   </div>
 )}
 
+{errors.new && (
+  <p className="text-sm text-red-500">{errors.new}</p>
+)}
 
-{isCaptchaRequired && (
+{isCaptchaRequired && !replyingToId && (
   <div className="mb-4">
     <ReCAPTCHA
       ref={captchaRef}
@@ -973,11 +1025,7 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
               <Button
                 variant="ghost"
                 onClick={() => setNewComment("")}
-               disabled={
-  !newComment.trim() ||
-  isSubmitting ||
-  (isCaptchaRequired && !captchaToken)
-}
+               disabled={!newComment.trim() || isSubmitting}
               >
                 Cancel
               </Button>
@@ -1025,18 +1073,24 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-medium text-sm">
                       {comment.usercommented}
-                      {comment.userLocation && (
-  <span className="text-xs text-muted-foreground">
-    · {comment.userLocation}
-  </span>
-)}
+             <span className="text-xs text-muted-foreground">
+  · {comment.userLocation || "Location unavailable"}
+</span>
                     </span>
 
-                    <span className="text-xs text-gray-600">
-                      {formatDistanceToNow(
-                        new Date(comment.commentedon)
-                      )} ago
-                    </span>
+                   <span
+  className="text-xs text-gray-600"
+  title={new Date(comment.commentedon).toLocaleString()}
+>
+  {new Date(comment.commentedon).toLocaleString()} (
+<span
+  className="text-xs text-gray-600"
+  title={new Date(comment.commentedon).toLocaleString()}
+>
+  {new Date(comment.commentedon).toLocaleString()} (
+  {formatDistanceToNow(new Date(comment.commentedon))} ago)
+</span>
+</span>
 
                     {comment.isEdited && (
                       <span className="text-xs text-gray-500">
@@ -1073,6 +1127,11 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
   value={editText}
   onChange={handleEditChange}
 />
+{errors[`edit-${comment._id}`] && (
+  <p className="text-sm text-red-500">
+    {errors[`edit-${comment._id}`]}
+  </p>
+)}
 
 {editMentionQuery && (
   <div className="mt-2 max-w-sm rounded-lg border bg-white shadow-md dark:bg-gray-900">
@@ -1114,12 +1173,12 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
 )}
 
                       <div className="flex gap-2 justify-end">
-                        <Button
-                          onClick={handleUpdateComment}
-                          disabled={!editText.trim()}
-                        >
-                          Save
-                        </Button>
+                       <Button
+  onClick={handleUpdateComment}
+  disabled={!editText.trim() || isUpdatingComment}
+>
+  {isUpdatingComment ? "Saving..." : "Save"}
+</Button>
 
                         <Button
                           variant="ghost"
@@ -1259,6 +1318,18 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
 )}
 
     <div className="flex justify-end gap-2">
+
+    {errors[`reply-${comment._id}`] && (
+  <p className="text-sm text-red-500">{errors[`reply-${comment._id}`]}</p>
+)}
+{isCaptchaRequired && (
+  <ReCAPTCHA
+    ref={captchaRef}
+    sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || ""}
+    onChange={(token) => setCaptchaToken(token)}
+    onExpired={() => setCaptchaToken(null)}
+  />
+)}
       <Button
         variant="ghost"
         onClick={() => {
@@ -1304,9 +1375,19 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
               {reply.usercommented}
             </span>
 
-            <span className="text-xs text-gray-500">
-              {formatDistanceToNow(new Date(reply.commentedon))} ago
-            </span>
+            <span
+  className="text-xs text-gray-600"
+  title={new Date(reply.commentedon).toLocaleString()}
+>
+  {new Date(reply.commentedon).toLocaleString()} (
+  {formatDistanceToNow(new Date(reply.commentedon))} ago)
+</span>
+
+{reply.userLocation && (
+  <span className="text-xs text-muted-foreground">
+    · {reply.userLocation}
+  </span>
+)}
 
             {reply.isEdited && (
               <span className="text-xs text-gray-500">(edited)</span>
@@ -1322,9 +1403,54 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
     <p className="text-sm mt-1 whitespace-pre-wrap">
       {renderCommentText(reply.commentbody, reply.mentions)}
     </p>
+    <div className="mt-1">
+  <Button
+    variant="outline"
+    size="sm"
+    className="bg-white text-gray-900 border border-gray-300 hover:bg-gray-100 dark:bg-white dark:text-gray-900"
+    onClick={() => handleTranslate(reply._id)}
+    disabled={translatingCommentId === reply._id}
+  >
+    {translatingCommentId === reply._id
+      ? "Translating..."
+      : "Translate"}
+  </Button>
 
-    {/* DELETE REPLY */}
-    {user && reply.userid === user._id && (
+  {translatedComments[reply._id] && (
+    <p className="text-sm mt-1 text-blue-600">
+      {translatedComments[reply._id]}
+    </p>
+  )}
+</div>
+
+<div className="flex items-center gap-4 mt-2">
+  <button
+    onClick={() => handleReaction(reply._id, "like")}
+    className={`text-sm ${
+      user && reply.likes?.includes(user._id)
+        ? "text-blue-600 font-semibold"
+        : "text-gray-500"
+    }`}
+  >
+    👍 {reply.likes?.length || 0}
+  </button>
+
+  <button
+    onClick={() => handleReaction(reply._id, "dislike")}
+    className={`text-sm ${
+      user && reply.dislikes?.includes(user._id)
+        ? "text-red-600 font-semibold"
+        : "text-gray-500"
+    }`}
+  >
+    👎 {reply.dislikes?.length || 0}
+  </button>
+</div>
+
+{/* DELETE REPLY */}
+{user &&
+  reply.userid === user._id && (
+    withinEditWindow(reply) ? (
       <div className="flex gap-2 mt-2 text-sm text-gray-500">
         <button
           onClick={() => handleDelete(reply._id)}
@@ -1333,7 +1459,14 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
           Delete
         </button>
       </div>
-    )}
+    ) : (
+      <span className="text-xs text-gray-400">
+        Edit window closed
+      </span>
+    )
+  )}
+
+
 
       {/* REPORT REPLY */}
 {user && reply.userid !== user._id && (
@@ -1409,21 +1542,26 @@ const handleSelectEditMention = (mentionUser: MentionUser) => {
 </div>
 
 
-                      {/* EDIT AND DELETE */}
-                      {comment.status !== "deleted" &&
-  comment.userid === user?._id && (
-                        <div className="flex gap-2 mt-2 text-sm text-gray-500">
-                          <button onClick={() => handleEdit(comment)}>
-                            Edit
-                          </button>
+       {/* EDIT AND DELETE */}
+{comment.status !== "deleted" && comment.userid === user?._id && (
+  withinEditWindow(comment) ? (
+    <div className="flex gap-2 mt-2 text-sm text-gray-500">
+      <button onClick={() => handleEdit(comment)}>
+        Edit
+      </button>
+      <button onClick={() => handleDelete(comment._id)}>
+        Delete
+      </button>
+    </div>
+  ) : (
+    <span className="text-xs text-gray-400">
+      Edit window closed
+    </span>
+  )
+)}
 
-                          <button
-                            onClick={() => handleDelete(comment._id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
+
+          
 
                       {/* REPORT COMMENT */}
 {user &&

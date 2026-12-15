@@ -1,4 +1,4 @@
-import { Home, Compass, PlaySquare, Clock, ThumbsUp, History, User, Download,Crown ,ShieldCheck} from "lucide-react";
+import { Home, Compass, PlaySquare, Clock, ThumbsUp, History, User, Download,Crown ,ShieldCheck,Video} from "lucide-react";
 import Link from "next/link";
 import React, { useState } from "react";
 import { Button } from "./ui/button";
@@ -30,6 +30,12 @@ const Sidebar = () => {
             Subscriptions
           </Button>
         </Link>
+                      <Link href="/call">
+                <Button variant="ghost" className="w-full justify-start">
+                  <Video className="w-5 h-5 mr-3" />
+                  Video call
+                </Button>
+              </Link>
 
         {user && (
           <>

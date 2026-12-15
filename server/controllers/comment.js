@@ -4,6 +4,7 @@ import users from "../Modals/Auth.js";
 import mongoose from "mongoose";
 import commentReport from "../Modals/commentReport.js";
 import fetch from "node-fetch";
+import loginHistory from "../Modals/loginHistory.js";
 
 
 const EDIT_DELETE_LIMIT = 30 * 60 * 1000; // 30 minutes
@@ -16,44 +17,60 @@ const getAuthenticatedUser = async (req) => {
   return await users.findOne({ email });
 };
 // Basic profanity filter
-const PROFANITY_WORDS = [
-  "fuck",
-  "shit",
-  "bitch",
-  "asshole",
-  "bastard",
-];
+// Extend with your own Hindi / Marathi words
+const PROFANITY_WORDS = ["fuck", "shit", "bitch", "asshole", "bastard"];
 
+const LEET = { "@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "0": "o", "$": "s", "5": "s", "7": "t" };
+
+// catches the word itself plus disguises like sh1t, f.u.c.k, sh!t
 const containsProfanity = (text) => {
-  const normalizedText = text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ");
-
-  const words = normalizedText.split(/\s+/);
-
-  return words.some((word) => PROFANITY_WORDS.includes(word));
+  const tokens = text.toLowerCase().split(/\s+/);
+  return tokens.some((token) => {
+    const plain = token.replace(/[^\p{L}\p{N}]/gu, "");
+    const decoded = [...token].map((ch) => LEET[ch] || ch).join("").replace(/[^\p{L}]/gu, "");
+    return PROFANITY_WORDS.includes(plain) || PROFANITY_WORDS.includes(decoded);
+  });
 };
 
-// Normalize comments for duplicate checking
-const normalizeComment = (text) =>
-  text.toLowerCase().replace(/\s+/g, " ").trim();
+const normalizeComment = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
 
-// Detect excessive repeated characters
 const hasRepeatedCharacters = (text) =>
-  /(.)\1{6,}/u.test(text);
+  /(.)\1{6,}/u.test(text) || /(.{2,4})\1{7,}/u.test(text);
 
-// Detect excessive emojis
-const hasExcessiveEmojis = (text) => {
-  const emojis = text.match(/\p{Extended_Pictographic}/gu) || [];
-  return emojis.length > 10;
+const hasMostlySymbols = (text) => {
+  const stripped = text.replace(/\p{Extended_Pictographic}/gu, "").replace(/\s/g, "");
+  if (stripped.length < 8) return false;
+  const letters = (stripped.match(/[\p{L}\p{N}]/gu) || []).length;
+  return letters / stripped.length < 0.3;
 };
 
-// Detect suspicious links and excessive URLs
-const hasSuspiciousLinks = (text) => {
-  const dangerousPatterns = /(javascript:|data:|vbscript:)/i;
-  const links = text.match(/https?:\/\/\S+/gi) || [];
+const hasExcessiveEmojis = (text) =>
+  (text.match(/\p{Extended_Pictographic}/gu) || []).length > 10;
 
-  return dangerousPatterns.test(text) || links.length > 2;
+const hasSuspiciousLinks = (text) => {
+  const dangerous = /(javascript:|data:|vbscript:)/i;
+  const links = text.match(/https?:\/\/\S+/gi) || [];
+  return dangerous.test(text) || links.length > 2;
+};
+
+// one place for all text rules, used by post, reply and edit
+const validateCommentText = (text) => {
+  if (text.length > 2000) return "Comment cannot exceed 2000 characters";
+  if (containsProfanity(text)) return "Your comment contains inappropriate language";
+  if (hasRepeatedCharacters(text)) return "Avoid excessive repeated characters";
+  if (hasMostlySymbols(text)) return "Your comment contains too many special characters";
+  if (hasExcessiveEmojis(text)) return "Too many emojis in one comment";
+  if (hasSuspiciousLinks(text)) return "Your comment contains suspicious links or too many links";
+  return null;
+};
+
+// shown on every comment: profile location, else the city seen at their last login
+const getUserLocation = async (user) => {
+  if (user.location?.trim()) return user.location.trim();
+  const last = await loginHistory
+    .findOne({ userid: user._id, city: { $nin: [null, "", "Unknown"] } })
+    .sort({ createdAt: -1 });
+  return last ? [last.city, last.state].filter(Boolean).join(", ") : "";
 };
 // POST COMMENT
 export const postcomment = async (req, res) => {
@@ -77,40 +94,11 @@ export const postcomment = async (req, res) => {
     }
 
     const cleanComment = commentbody.trim();
+        const problem = validateCommentText(cleanComment);
+    if (problem) return res.status(400).json({ message: problem });
 
     // Check comment length
-    if (cleanComment.length > 2000) {
-      return res.status(400).json({
-        message: "Comment cannot exceed 2000 characters",
-      });
-    }
-
-    // Check for inappropriate words
-    if (containsProfanity(cleanComment)) {
-      return res.status(400).json({
-        message: "Your comment contains inappropriate language",
-      });
-    }
-    // Repeated character detection
-if (hasRepeatedCharacters(cleanComment)) {
-  return res.status(400).json({
-    message: "Avoid excessive repeated characters",
-  });
-}
-
-// Excessive emoji detection
-if (hasExcessiveEmojis(cleanComment)) {
-  return res.status(400).json({
-    message: "Too many emojis in one comment",
-  });
-}
-
-// Suspicious link detection
-if (hasSuspiciousLinks(cleanComment)) {
-  return res.status(400).json({
-    message: "Your comment contains suspicious links or too many links",
-  });
-}
+  
 
 // Duplicate comment detection (within the last 60 seconds)
 const recentComments = await comment.find({
@@ -151,7 +139,7 @@ const newComment = await comment.create({
   mentions: verifiedMentionIds,
   usercommented: authenticatedUser.name,
   profileImage: authenticatedUser.image || "",
-  userLocation: authenticatedUser.location || "",
+ userLocation: await getUserLocation(authenticatedUser),
 });
 
     return res.status(201).json({
@@ -180,19 +168,22 @@ export const getallcomment = async (req, res) => {
       });
     }
 
-    const comments = await comment
-     .find({
-  videoid,
-  $or: [
-    { status: "visible" },
-    { status: { $exists: false } },
-    { status: "deleted" },
-  ],
-})
+     const comments = await comment
+      .find({
+        videoid,
+        $or: [{ status: "visible" }, { status: { $exists: false } }, { status: "deleted" }],
+      })
       .populate("mentions", "name channelname image")
-      .sort({ commentedon: -1 });
+      .sort({ commentedon: -1 })
+      .lean();
 
-    return res.status(200).json(comments);
+    return res.status(200).json(
+      comments.map((c) =>
+        c.status === "deleted"
+          ? { ...c, commentbody: "", mentions: [], editHistory: [], translations: [] }
+          : c
+      )
+    );
 
   } catch (error) {
     console.error("Get comments error:", error);
@@ -245,20 +236,10 @@ export const editcomment = async (req, res) => {
 
     const { id } = req.params;
 
-    const {
-      commentbody,
-      mentions = [],
-      expectedUpdatedAt,
-    } = req.body;
+      const { commentbody, mentions = [], expectedEditCount } = req.body;
 
-    // Validate original comment version
-    if (
-      !expectedUpdatedAt ||
-      isNaN(new Date(expectedUpdatedAt).getTime())
-    ) {
-      return res.status(400).json({
-        message: "Original comment version is required",
-      });
+    if (!Number.isInteger(expectedEditCount) || expectedEditCount < 0) {
+      return res.status(400).json({ message: "Original comment version is required" });
     }
 
     // Validate comment body
@@ -268,11 +249,11 @@ export const editcomment = async (req, res) => {
       });
     }
 
-    if (commentbody.trim().length > 2000) {
-      return res.status(400).json({
-        message: "Comment cannot exceed 2000 characters",
-      });
-    }
+  const problem = validateCommentText(commentbody.trim());
+
+if (problem) {
+  return res.status(400).json({ message: problem });
+}
 
     // Validate mentions array
     if (!Array.isArray(mentions)) {
@@ -341,7 +322,9 @@ export const editcomment = async (req, res) => {
       commentedon: {
         $gte: new Date(Date.now() - EDIT_DELETE_LIMIT),
       },
-      updatedAt: new Date(expectedUpdatedAt),
+         $expr: {
+        $eq: [{ $size: { $ifNull: ["$editHistory", []] } }, expectedEditCount],
+      },
     };
 
     // Update comment only if its original version is unchanged
@@ -577,6 +560,8 @@ export const replyToComment = async (req, res) => {
         message: "Reply cannot exceed 2000 characters",
       });
     }
+        const problem = validateCommentText(commentbody.trim());
+    if (problem) return res.status(400).json({ message: problem });
 
     // Find the original comment
     const parent = await comment.findOne({
@@ -605,6 +590,7 @@ const newReply = await comment.create({
   commentbody: commentbody.trim(),
   usercommented: authenticatedUser.name,
   profileImage: authenticatedUser.image || "",
+  userLocation: await getUserLocation(authenticatedUser),
   parentComment: parent._id,
   mentions: validMentions,
 });
@@ -714,6 +700,9 @@ export const reportComment = async (req, res) => {
         message: "Comment not found",
       });
     }
+        if (String(existingComment.userid) === String(authenticatedUser._id)) {
+      return res.status(400).json({ message: "You cannot report your own comment" });
+    }
 
     // Save report in MongoDB
     const newReport = await commentReport.create({
@@ -724,8 +713,9 @@ export const reportComment = async (req, res) => {
     });
 
     // Increment the report count
-    await comment.findByIdAndUpdate(id, {
+        await comment.findByIdAndUpdate(id, {
       $inc: { reportsCount: 1 },
+      $set: { flaggedForReview: true },
     });
 
     return res.status(201).json({
@@ -915,14 +905,16 @@ export const translateComment = async (req, res) => {
       });
     }
 
-    // Detect the original language.
-    const detectedLanguage = franc(originalText, { minLength: 3 });
-    console.log("Original comment:", originalText);
+
+// Detect the original language.
+const detectedLanguage = franc(originalText, { minLength: 3 });
+
+console.log("Original comment:", originalText);
 console.log("Detected language:", detectedLanguage);
 
 const languageMap = {
   eng: "en",
-  sco: "en", // Fallback for English text misidentified as Scots
+  sco: "en",
   hin: "hi",
   mar: "mr",
   fra: "fr",
@@ -930,16 +922,8 @@ const languageMap = {
   deu: "de",
 };
 
-    const sourceLanguage =
-  languageMap[detectedLanguage] ||
-  (detectedLanguage === "som" ? "en" : null);
+const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
 
-    if (!sourceLanguage) {
-      return res.status(422).json({
-        message:
-          "Unable to identify the comment language. Please use a longer comment.",
-      });
-    }
 
     if (sourceLanguage === language) {
       return res.status(200).json({
@@ -1041,9 +1025,8 @@ const languageMap = {
 
   } catch (error) {
     console.error("Translation error:", error);
-
     return res.status(500).json({
-      message: "Unable to translate comment. Please try again.",
+      message: "Translation is unavailable right now. Please try again.",
     });
   }
 };

@@ -17,6 +17,7 @@ const videochema = mongoose.Schema(
       enum: ["free", "bronze", "silver", "gold"],
       default: "free",
     },
+    subtitles: [{ label: String, srclang: String, src: String }],
   },
   {
     timestamps: true,

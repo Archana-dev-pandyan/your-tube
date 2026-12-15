@@ -40,12 +40,7 @@ const routes = express.Router();
 
 // View comments (public)
 
-routes.post(
-  "/reply/:id",
-  verifyToken,
-  commentPostingLimiter,
-  replyToComment
-);
+
 // Report comment (login required)
 routes.post("/report/:id", verifyToken, reportComment);
 

@@ -143,8 +143,17 @@ const Header = () => {
                   <Link href="/subscription">Subscription</Link>
                 </DropdownMenuItem>
                                 <DropdownMenuItem asChild>
+                  <Link href="/call">Video call</Link>
+                </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
                   <Link href="/security">Account security</Link>
                 </DropdownMenuItem>
+                {user?.role === "admin" && (
+  <DropdownMenuItem asChild>
+    <Link href="/admin/reports">Moderation</Link>
+  </DropdownMenuItem>
+)}
+
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={logout}>Sign out</DropdownMenuItem>
               </DropdownMenuContent>
