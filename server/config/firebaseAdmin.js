@@ -1,17 +1,11 @@
-
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { readFileSync } from "fs";
-import path from "path";
 
-const serviceAccountPath = path.resolve(
-  process.cwd(),
-  "config/serviceAccountKey.json"
-);
-
-const serviceAccount = JSON.parse(
-  readFileSync(serviceAccountPath, "utf8")
-);
+const serviceAccount = {
+  projectId: process.env.FIREBASE_PROJECT_ID,
+  clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+  privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+};
 
 const firebaseAdminApp =
   getApps().length === 0

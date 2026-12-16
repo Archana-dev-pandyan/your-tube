@@ -6,7 +6,6 @@ import commentReport from "../Modals/commentReport.js";
 import fetch from "node-fetch";
 import loginHistory from "../Modals/loginHistory.js";
 
-
 const EDIT_DELETE_LIMIT = 30 * 60 * 1000; // 30 minutes
 
 const getAuthenticatedUser = async (req) => {
@@ -20,25 +19,41 @@ const getAuthenticatedUser = async (req) => {
 // Extend with your own Hindi / Marathi words
 const PROFANITY_WORDS = ["fuck", "shit", "bitch", "asshole", "bastard"];
 
-const LEET = { "@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "0": "o", "$": "s", "5": "s", "7": "t" };
+const LEET = {
+  "@": "a",
+  4: "a",
+  3: "e",
+  1: "i",
+  "!": "i",
+  0: "o",
+  $: "s",
+  5: "s",
+  7: "t",
+};
 
 // catches the word itself plus disguises like sh1t, f.u.c.k, sh!t
 const containsProfanity = (text) => {
   const tokens = text.toLowerCase().split(/\s+/);
   return tokens.some((token) => {
     const plain = token.replace(/[^\p{L}\p{N}]/gu, "");
-    const decoded = [...token].map((ch) => LEET[ch] || ch).join("").replace(/[^\p{L}]/gu, "");
+    const decoded = [...token]
+      .map((ch) => LEET[ch] || ch)
+      .join("")
+      .replace(/[^\p{L}]/gu, "");
     return PROFANITY_WORDS.includes(plain) || PROFANITY_WORDS.includes(decoded);
   });
 };
 
-const normalizeComment = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
+const normalizeComment = (text) =>
+  text.toLowerCase().replace(/\s+/g, " ").trim();
 
 const hasRepeatedCharacters = (text) =>
   /(.)\1{6,}/u.test(text) || /(.{2,4})\1{7,}/u.test(text);
 
 const hasMostlySymbols = (text) => {
-  const stripped = text.replace(/\p{Extended_Pictographic}/gu, "").replace(/\s/g, "");
+  const stripped = text
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/\s/g, "");
   if (stripped.length < 8) return false;
   const letters = (stripped.match(/[\p{L}\p{N}]/gu) || []).length;
   return letters / stripped.length < 0.3;
@@ -56,11 +71,14 @@ const hasSuspiciousLinks = (text) => {
 // one place for all text rules, used by post, reply and edit
 const validateCommentText = (text) => {
   if (text.length > 2000) return "Comment cannot exceed 2000 characters";
-  if (containsProfanity(text)) return "Your comment contains inappropriate language";
+  if (containsProfanity(text))
+    return "Your comment contains inappropriate language";
   if (hasRepeatedCharacters(text)) return "Avoid excessive repeated characters";
-  if (hasMostlySymbols(text)) return "Your comment contains too many special characters";
+  if (hasMostlySymbols(text))
+    return "Your comment contains too many special characters";
   if (hasExcessiveEmojis(text)) return "Too many emojis in one comment";
-  if (hasSuspiciousLinks(text)) return "Your comment contains suspicious links or too many links";
+  if (hasSuspiciousLinks(text))
+    return "Your comment contains suspicious links or too many links";
   return null;
 };
 
@@ -94,59 +112,61 @@ export const postcomment = async (req, res) => {
     }
 
     const cleanComment = commentbody.trim();
-        const problem = validateCommentText(cleanComment);
+    const problem = validateCommentText(cleanComment);
     if (problem) return res.status(400).json({ message: problem });
 
     // Check comment length
-  
 
-// Duplicate comment detection (within the last 60 seconds)
-const recentComments = await comment.find({
-  userid: authenticatedUser._id,
-  videoid,
-  createdAt: {
-    $gte: new Date(Date.now() - 60 * 1000),
-  },
-}).select("commentbody").limit(20);
+    // Duplicate comment detection (within the last 60 seconds)
+    const recentComments = await comment
+      .find({
+        userid: authenticatedUser._id,
+        videoid,
+        createdAt: {
+          $gte: new Date(Date.now() - 60 * 1000),
+        },
+      })
+      .select("commentbody")
+      .limit(20);
 
-const isDuplicate = recentComments.some(
-  (item) =>
-    normalizeComment(item.commentbody) ===
-    normalizeComment(cleanComment)
-);
+    const isDuplicate = recentComments.some(
+      (item) =>
+        normalizeComment(item.commentbody) === normalizeComment(cleanComment),
+    );
 
-if (isDuplicate) {
-  return res.status(400).json({
-    message: "You have already posted this comment recently",
-  });
-}
+    if (isDuplicate) {
+      return res.status(400).json({
+        message: "You have already posted this comment recently",
+      });
+    }
 
     const validMentionIds = Array.isArray(mentions)
       ? mentions.filter((id) => mongoose.Types.ObjectId.isValid(id))
       : [];
 
-    const existingMentionUsers = await users.find({
-      _id: { $in: validMentionIds },
-    }).select("_id");
+    const existingMentionUsers = await users
+      .find({
+        _id: { $in: validMentionIds },
+      })
+      .select("_id");
 
     const verifiedMentionIds = existingMentionUsers.map(
-      (mentionedUser) => mentionedUser._id
+      (mentionedUser) => mentionedUser._id,
     );
-const newComment = await comment.create({
-  videoid,
-  userid: authenticatedUser._id,
-  commentbody: cleanComment,
-  mentions: verifiedMentionIds,
-  usercommented: authenticatedUser.name,
-  profileImage: authenticatedUser.image || "",
- userLocation: await getUserLocation(authenticatedUser),
-});
+    const newComment = await comment.create({
+      videoid,
+      userid: authenticatedUser._id,
+      commentbody: cleanComment,
+      mentions: verifiedMentionIds,
+      usercommented: authenticatedUser.name,
+      profileImage: authenticatedUser.image || "",
+      userLocation: await getUserLocation(authenticatedUser),
+    });
 
     return res.status(201).json({
       message: "Comment posted successfully",
       comment: newComment,
     });
-
   } catch (error) {
     console.error("Post comment error:", error);
 
@@ -168,23 +188,34 @@ export const getallcomment = async (req, res) => {
       });
     }
 
-     const comments = await comment
+    const comments = await comment
       .find({
         videoid,
-        $or: [{ status: "visible" }, { status: { $exists: false } }, { status: "deleted" }],
+        $or: [
+          { status: "visible" },
+          { status: { $exists: false } },
+          { status: "deleted" },
+        ],
       })
       .populate("mentions", "name channelname image")
       .sort({ commentedon: -1 })
       .lean();
 
-    return res.status(200).json(
-      comments.map((c) =>
-        c.status === "deleted"
-          ? { ...c, commentbody: "", mentions: [], editHistory: [], translations: [] }
-          : c
-      )
-    );
-
+    return res
+      .status(200)
+      .json(
+        comments.map((c) =>
+          c.status === "deleted"
+            ? {
+                ...c,
+                commentbody: "",
+                mentions: [],
+                editHistory: [],
+                translations: [],
+              }
+            : c,
+        ),
+      );
   } catch (error) {
     console.error("Get comments error:", error);
 
@@ -193,7 +224,6 @@ export const getallcomment = async (req, res) => {
     });
   }
 };
-
 
 // CHECK COMMENT OWNER AND TIME LIMIT
 const findEditableComment = async (id, authenticatedUser) => {
@@ -210,7 +240,8 @@ const findEditableComment = async (id, authenticatedUser) => {
     return { error: "NOT_OWNER" };
   }
 
-  const commentAge = Date.now() - new Date(existingComment.commentedon).getTime();
+  const commentAge =
+    Date.now() - new Date(existingComment.commentedon).getTime();
 
   if (commentAge > EDIT_DELETE_LIMIT) {
     return { error: "TIME_EXPIRED" };
@@ -222,7 +253,6 @@ const findEditableComment = async (id, authenticatedUser) => {
 // EDIT COMMENT
 
 // EDIT COMMENT
-
 
 export const editcomment = async (req, res) => {
   try {
@@ -236,10 +266,12 @@ export const editcomment = async (req, res) => {
 
     const { id } = req.params;
 
-      const { commentbody, mentions = [], expectedEditCount } = req.body;
+    const { commentbody, mentions = [], expectedEditCount } = req.body;
 
     if (!Number.isInteger(expectedEditCount) || expectedEditCount < 0) {
-      return res.status(400).json({ message: "Original comment version is required" });
+      return res
+        .status(400)
+        .json({ message: "Original comment version is required" });
     }
 
     // Validate comment body
@@ -249,11 +281,11 @@ export const editcomment = async (req, res) => {
       });
     }
 
-  const problem = validateCommentText(commentbody.trim());
+    const problem = validateCommentText(commentbody.trim());
 
-if (problem) {
-  return res.status(400).json({ message: problem });
-}
+    if (problem) {
+      return res.status(400).json({ message: problem });
+    }
 
     // Validate mentions array
     if (!Array.isArray(mentions)) {
@@ -268,7 +300,7 @@ if (problem) {
     const invalidIds = uniqueMentionIds.filter(
       (mentionId) =>
         typeof mentionId !== "string" ||
-        !mongoose.Types.ObjectId.isValid(mentionId)
+        !mongoose.Types.ObjectId.isValid(mentionId),
     );
 
     if (invalidIds.length > 0) {
@@ -278,9 +310,11 @@ if (problem) {
     }
 
     // Verify mentioned users exist
-    const validUsers = await users.find({
-      _id: { $in: uniqueMentionIds },
-    }).select("_id");
+    const validUsers = await users
+      .find({
+        _id: { $in: uniqueMentionIds },
+      })
+      .select("_id");
 
     if (validUsers.length !== uniqueMentionIds.length) {
       return res.status(400).json({
@@ -289,7 +323,7 @@ if (problem) {
     }
 
     const verifiedMentionIds = validUsers.map(
-      (mentionedUser) => mentionedUser._id
+      (mentionedUser) => mentionedUser._id,
     );
 
     // Check comment ownership and editing time limit
@@ -322,7 +356,7 @@ if (problem) {
       commentedon: {
         $gte: new Date(Date.now() - EDIT_DELETE_LIMIT),
       },
-         $expr: {
+      $expr: {
         $eq: [{ $size: { $ifNull: ["$editHistory", []] } }, expectedEditCount],
       },
     };
@@ -348,7 +382,7 @@ if (problem) {
       {
         returnDocument: "after",
         runValidators: true,
-      }
+      },
     );
 
     if (!updatedComment) {
@@ -362,7 +396,6 @@ if (problem) {
       message: "Comment updated successfully",
       comment: updatedComment,
     });
-
   } catch (error) {
     console.error("Edit comment error:", error);
 
@@ -371,8 +404,6 @@ if (problem) {
     });
   }
 };
-
-
 
 // DELETE COMMENT
 
@@ -421,7 +452,7 @@ export const deletecomment = async (req, res) => {
       },
       {
         new: true,
-      }
+      },
     );
 
     if (!deletedComment) {
@@ -434,7 +465,6 @@ export const deletecomment = async (req, res) => {
       message: "Comment deleted successfully",
       comment: true,
     });
-
   } catch (error) {
     console.error("Delete comment error:", error);
     return res.status(500).json({
@@ -442,7 +472,6 @@ export const deletecomment = async (req, res) => {
     });
   }
 };
-
 
 // LIKE / DISLIKE COMMENT
 export const reactToComment = async (req, res) => {
@@ -467,12 +496,9 @@ export const reactToComment = async (req, res) => {
     }
 
     const existingComment = await comment.findOne({
-  _id: id,
-  $or: [
-    { status: "visible" },
-    { status: { $exists: false } },
-  ],
-});
+      _id: id,
+      $or: [{ status: "visible" }, { status: { $exists: false } }],
+    });
 
     if (!existingComment) {
       return res.status(404).json({ message: "Comment not found" });
@@ -480,12 +506,10 @@ export const reactToComment = async (req, res) => {
 
     const userId = authenticatedUser._id;
 
-    const alreadyLiked = existingComment.likes.some(
-      (id) => id.equals(userId)
-    );
+    const alreadyLiked = existingComment.likes.some((id) => id.equals(userId));
 
-    const alreadyDisliked = existingComment.dislikes.some(
-      (id) => id.equals(userId)
+    const alreadyDisliked = existingComment.dislikes.some((id) =>
+      id.equals(userId),
     );
 
     if (reaction === "like") {
@@ -512,13 +536,13 @@ export const reactToComment = async (req, res) => {
       message: "Reaction updated successfully",
       likesCount: existingComment.likes.length,
       dislikesCount: existingComment.dislikes.length,
-      userReaction: alreadyLiked && reaction === "like"
-        ? null
-        : alreadyDisliked && reaction === "dislike"
-        ? null
-        : reaction,
+      userReaction:
+        alreadyLiked && reaction === "like"
+          ? null
+          : alreadyDisliked && reaction === "dislike"
+            ? null
+            : reaction,
     });
-
   } catch (error) {
     console.error("Comment reaction error:", error);
 
@@ -546,10 +570,7 @@ export const replyToComment = async (req, res) => {
       });
     }
 
-    if (
-      typeof commentbody !== "string" ||
-      !commentbody.trim()
-    ) {
+    if (typeof commentbody !== "string" || !commentbody.trim()) {
       return res.status(400).json({
         message: "Reply cannot be empty",
       });
@@ -560,7 +581,7 @@ export const replyToComment = async (req, res) => {
         message: "Reply cannot exceed 2000 characters",
       });
     }
-        const problem = validateCommentText(commentbody.trim());
+    const problem = validateCommentText(commentbody.trim());
     if (problem) return res.status(400).json({ message: problem });
 
     // Find the original comment
@@ -576,30 +597,31 @@ export const replyToComment = async (req, res) => {
     }
 
     // Create the reply
-   const validMentions = Array.isArray(mentions)
-  ? [...new Set(
-      mentions.filter((mentionId) =>
-        mongoose.Types.ObjectId.isValid(mentionId)
-      )
-    )]
-  : [];
+    const validMentions = Array.isArray(mentions)
+      ? [
+          ...new Set(
+            mentions.filter((mentionId) =>
+              mongoose.Types.ObjectId.isValid(mentionId),
+            ),
+          ),
+        ]
+      : [];
 
-const newReply = await comment.create({
-  videoid: parent.videoid,
-  userid: authenticatedUser._id,
-  commentbody: commentbody.trim(),
-  usercommented: authenticatedUser.name,
-  profileImage: authenticatedUser.image || "",
-  userLocation: await getUserLocation(authenticatedUser),
-  parentComment: parent._id,
-  mentions: validMentions,
-});
+    const newReply = await comment.create({
+      videoid: parent.videoid,
+      userid: authenticatedUser._id,
+      commentbody: commentbody.trim(),
+      usercommented: authenticatedUser.name,
+      profileImage: authenticatedUser.image || "",
+      userLocation: await getUserLocation(authenticatedUser),
+      parentComment: parent._id,
+      mentions: validMentions,
+    });
 
     return res.status(201).json({
       message: "Reply posted successfully",
       reply: newReply,
     });
-
   } catch (error) {
     console.error("Reply error:", error);
 
@@ -628,12 +650,13 @@ export const searchUsersForMention = async (req, res) => {
       });
     }
 
-    const matchedUsers = await users.find({
-      $or: [
-        { channelname: { $regex: searchTerm, $options: "i" } },
-        { name: { $regex: searchTerm, $options: "i" } },
-      ],
-    })
+    const matchedUsers = await users
+      .find({
+        $or: [
+          { channelname: { $regex: searchTerm, $options: "i" } },
+          { name: { $regex: searchTerm, $options: "i" } },
+        ],
+      })
       .select("_id name channelname image")
       .limit(10);
 
@@ -670,12 +693,7 @@ export const reportComment = async (req, res) => {
     }
 
     // Validate report reason
-    const allowedReasons = [
-      "spam",
-      "harassment",
-      "offensive",
-      "other",
-    ];
+    const allowedReasons = ["spam", "harassment", "offensive", "other"];
 
     if (!allowedReasons.includes(reason)) {
       return res.status(400).json({
@@ -683,10 +701,7 @@ export const reportComment = async (req, res) => {
       });
     }
 
-    if (
-      typeof description !== "string" ||
-      description.length > 500
-    ) {
+    if (typeof description !== "string" || description.length > 500) {
       return res.status(400).json({
         message: "Description cannot exceed 500 characters",
       });
@@ -700,8 +715,10 @@ export const reportComment = async (req, res) => {
         message: "Comment not found",
       });
     }
-        if (String(existingComment.userid) === String(authenticatedUser._id)) {
-      return res.status(400).json({ message: "You cannot report your own comment" });
+    if (String(existingComment.userid) === String(authenticatedUser._id)) {
+      return res
+        .status(400)
+        .json({ message: "You cannot report your own comment" });
     }
 
     // Save report in MongoDB
@@ -713,7 +730,7 @@ export const reportComment = async (req, res) => {
     });
 
     // Increment the report count
-        await comment.findByIdAndUpdate(id, {
+    await comment.findByIdAndUpdate(id, {
       $inc: { reportsCount: 1 },
       $set: { flaggedForReview: true },
     });
@@ -722,7 +739,6 @@ export const reportComment = async (req, res) => {
       message: "Comment reported successfully",
       report: newReport,
     });
-
   } catch (error) {
     // Prevent duplicate reports
     if (error.code === 11000) {
@@ -756,7 +772,6 @@ export const getPendingReports = async (req, res) => {
       totalReports: reports.length,
       reports,
     });
-
   } catch (error) {
     console.error("Fetch reports error:", error);
 
@@ -765,7 +780,6 @@ export const getPendingReports = async (req, res) => {
     });
   }
 };
-
 
 export const moderateCommentReport = async (req, res) => {
   try {
@@ -860,7 +874,6 @@ export const moderateCommentReport = async (req, res) => {
       message: `Report ${action} action completed successfully`,
       report,
     });
-
   } catch (error) {
     console.error("Moderation error:", error);
 
@@ -905,25 +918,23 @@ export const translateComment = async (req, res) => {
       });
     }
 
+    // Detect the original language.
+    const detectedLanguage = franc(originalText, { minLength: 3 });
 
-// Detect the original language.
-const detectedLanguage = franc(originalText, { minLength: 3 });
+    console.log("Original comment:", originalText);
+    console.log("Detected language:", detectedLanguage);
 
-console.log("Original comment:", originalText);
-console.log("Detected language:", detectedLanguage);
+    const languageMap = {
+      eng: "en",
+      sco: "en",
+      hin: "hi",
+      mar: "mr",
+      fra: "fr",
+      spa: "es",
+      deu: "de",
+    };
 
-const languageMap = {
-  eng: "en",
-  sco: "en",
-  hin: "hi",
-  mar: "mr",
-  fra: "fr",
-  spa: "es",
-  deu: "de",
-};
-
-const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
-
+    const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
 
     if (sourceLanguage === language) {
       return res.status(200).json({
@@ -935,7 +946,7 @@ const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
 
     // Reuse an existing cached translation.
     const cachedTranslation = existingComment.translations.find(
-      (item) => item.language === language
+      (item) => item.language === language,
     );
 
     if (cachedTranslation) {
@@ -952,9 +963,7 @@ const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
     let currentChunk = "";
 
     for (const character of originalText) {
-      if (
-        Buffer.byteLength(currentChunk + character, "utf8") > 450
-      ) {
+      if (Buffer.byteLength(currentChunk + character, "utf8") > 450) {
         if (currentChunk) {
           chunks.push(currentChunk);
         }
@@ -975,10 +984,7 @@ const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
       const url = new URL("https://api.mymemory.translated.net/get");
 
       url.searchParams.set("q", chunk);
-      url.searchParams.set(
-        "langpair",
-        `${sourceLanguage}|${language}`
-      );
+      url.searchParams.set("langpair", `${sourceLanguage}|${language}`);
 
       const response = await fetch(url, {
         signal: AbortSignal.timeout(10000),
@@ -1022,7 +1028,6 @@ const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
       sourceLanguage,
       cached: false,
     });
-
   } catch (error) {
     console.error("Translation error:", error);
     return res.status(500).json({
