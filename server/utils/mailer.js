@@ -1,10 +1,34 @@
-import nodemailer from "nodemailer";
+const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
 
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS },
-  tls: { rejectUnauthorized: process.env.MAIL_ALLOW_SELF_SIGNED !== "true" },
-});
+const send = async ({ to, subject, html }) => {
+  const key = process.env.BREVO_API_KEY;
+  const from = process.env.MAIL_FROM || process.env.MAIL_USER;
+
+  if (!key || !from) {
+    throw new Error("Email is not configured (BREVO_API_KEY / MAIL_FROM)");
+  }
+
+  const res = await fetch(BREVO_URL, {
+    method: "POST",
+    headers: {
+      "api-key": key,
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "YourTube", email: from },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Brevo ${res.status}: ${text.slice(0, 200)}`);
+  }
+};
 
 export const sendInvoiceMail = async (to, sub) => {
   const html = `
@@ -18,14 +42,9 @@ export const sendInvoiceMail = async (to, sub) => {
       <tr><td>Valid from</td><td>${sub.startDate.toDateString()}</td></tr>
       <tr><td>Valid until</td><td>${sub.expiryDate.toDateString()}</td></tr>
     </table>
-    <p>Need help? Contact ${process.env.MAIL_USER}</p>`;
+    <p>Need help? Contact ${process.env.MAIL_FROM || process.env.MAIL_USER}</p>`;
 
-  await transporter.sendMail({
-    from: process.env.MAIL_USER,
-    to,
-    subject: `Your YourTube invoice ${sub.invoiceNumber}`,
-    html,
-  });
+  await send({ to, subject: `Your YourTube invoice ${sub.invoiceNumber}`, html });
 };
 
 export const sendOtpMail = async (to, otp, reasons = []) => {
@@ -36,10 +55,5 @@ export const sendOtpMail = async (to, otp, reasons = []) => {
     <p>We asked for it because: ${reasons.join(", ")}.</p>
     <p>If this wasn't you, ignore this email and secure your Google account.</p>`;
 
-  await transporter.sendMail({
-    from: process.env.MAIL_USER,
-    to,
-    subject: "Your YourTube verification code",
-    html,
-  });
+  await send({ to, subject: "Your YourTube verification code", html });
 };
