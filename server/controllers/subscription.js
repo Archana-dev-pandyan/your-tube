@@ -5,10 +5,16 @@ import users from "../Modals/Auth.js";
 import { PLANS, PLAN_RANK, PERIOD_DAYS } from "../config/plans.js";
 import { sendInvoiceMail } from "../utils/mailer.js";
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+let razorpayClient;
+const getRazorpay = () => {
+  if (!razorpayClient) {
+    razorpayClient = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET,
+    });
+  }
+  return razorpayClient;
+};
 
 // Same pattern as your comment controller
 const getAuthenticatedUser = async (req) => {
