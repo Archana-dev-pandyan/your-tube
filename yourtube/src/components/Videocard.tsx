@@ -16,20 +16,30 @@ export default function VideoCard({ video }: any) {
   return (
     <Link href={`/watch/${video?._id}`} className="group">
       <div className="space-y-3">
-        <div className="relative aspect-video rounded-lg overflow-hidden bg-gray-100">
-          {videoUrl && (
-            <video
-              src={videoUrl}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-              preload="metadata"
-              muted
-            />
-          )}
+       
+<div className="relative aspect-video rounded-lg overflow-hidden bg-gray-100">
+  {videoUrl && (
+    <video
+      src={videoUrl}
+      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+      preload="metadata"
+      muted
+    />
+  )}
 
-          <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1 rounded">
-            Video
-          </div>
-        </div>
+  {/* Locked plan badge */}
+  {video?.locked && (
+    <div className="absolute left-2 top-2 rounded bg-yellow-500 px-1.5 text-xs text-black">
+      🔒 {video.requiredPlan}
+    </div>
+  )}
+
+  {/* Existing Video badge */}
+  <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1 rounded">
+    Video
+  </div>
+</div>
+
 
         <div className="flex gap-3">
           <Avatar className="w-9 h-9 flex-shrink-0">

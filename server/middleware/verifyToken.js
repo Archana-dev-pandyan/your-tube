@@ -13,7 +13,7 @@ const verifyToken = async (req, res, next) => {
 
     const token = authHeader.split(" ")[1];
 
-    const decodedToken = await adminAuth.verifyIdToken(token);
+      const decodedToken = await adminAuth.verifyIdToken(token, true);
 
       req.firebaseUser = decodedToken;
 

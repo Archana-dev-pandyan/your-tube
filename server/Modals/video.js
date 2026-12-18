@@ -9,6 +9,7 @@ const videochema = mongoose.Schema(
     filepath: { type: String, required: true },
     filesize: { type: String, required: true },
     videochanel: { type: String, required: true },
+    requiredPlan: { type: String, enum: ["free","bronze","silver","gold"], default: "free" },
     Like: { type: Number, default: 0 },
     views: { type: Number, default: 0 },
     uploader: { type: String },

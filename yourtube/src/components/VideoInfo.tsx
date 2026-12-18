@@ -2,6 +2,12 @@ import { toast } from "sonner";
 import { getDeviceId } from "@/lib/deviceId";
 import React, { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "./ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Button } from "./ui/button";
 import {
   Clock,
@@ -24,7 +30,7 @@ const VideoInfo = ({ video }: any) => {
   const { user } = useUser();
   const [isWatchLater, setIsWatchLater] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-
+  const [subscribed, setSubscribed] = useState(false);
   // const user: any = {
   //   id: "1",
   //   name: "John Doe",
@@ -148,6 +154,18 @@ const VideoInfo = ({ video }: any) => {
     setIsDownloading(false);
   }
 };
+
+
+
+  const handleShare = async () => {
+    const link = `${window.location.origin}/watch/${video._id}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success("Link copied to clipboard");
+    } catch {
+      toast.error("Could not copy the link");
+    }
+  };
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{video.videotitle}</h1>
@@ -161,7 +179,16 @@ const VideoInfo = ({ video }: any) => {
             <h3 className="font-medium">{video.videochanel}</h3>
             <p className="text-sm text-gray-600">1.2M subscribers</p>
           </div>
-          <Button className="ml-4">Subscribe</Button>
+                    <Button
+            className={`ml-4 ${
+              subscribed
+                ? "bg-gray-200 text-black hover:bg-gray-300"
+                : "bg-red-600 text-white hover:bg-red-700"
+            }`}
+            onClick={() => setSubscribed((s) => !s)}
+          >
+            {subscribed ? "Subscribed" : "Subscribe"}
+          </Button>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center bg-gray-100 rounded-full">
@@ -172,9 +199,7 @@ const VideoInfo = ({ video }: any) => {
               onClick={handleLike}
             >
               <ThumbsUp
-                className={`w-5 h-5 mr-2 ${
-                  isLiked ? "fill-black text-black" : ""
-                }`}
+                className={`w-5 h-5 mr-2 ${isLiked ? "fill-blue-600 text-blue-600" : ""}`}
               />
               {likes.toLocaleString()}
             </Button>
@@ -186,9 +211,7 @@ const VideoInfo = ({ video }: any) => {
               onClick={handleDislike}
             >
               <ThumbsDown
-                className={`w-5 h-5 mr-2 ${
-                  isDisliked ? "fill-black text-black" : ""
-                }`}
+                className={`w-5 h-5 mr-2 ${isDisliked ? "fill-red-600 text-red-600" : ""}`}
               />
               {dislikes.toLocaleString()}
             </Button>
@@ -207,6 +230,7 @@ const VideoInfo = ({ video }: any) => {
           <Button
             variant="ghost"
             size="sm"
+            onClick={handleShare}
             className="bg-gray-100 rounded-full"
           >
             <Share className="w-5 h-5 mr-2" />
@@ -222,13 +246,19 @@ const VideoInfo = ({ video }: any) => {
             <Download className="w-5 h-5 mr-2" />
             {isDownloading ? "Preparing..." : "Download"}
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="bg-gray-100 rounded-full"
-          >
-            <MoreHorizontal className="w-5 h-5" />
-          </Button>
+                   <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="bg-gray-100 rounded-full">
+                <MoreHorizontal className="w-5 h-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={handleShare}>Copy video link</DropdownMenuItem>
+              <DropdownMenuItem onClick={handleWatchLater}>
+                {isWatchLater ? "Remove from Watch later" : "Save to Watch later"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       <div className="bg-gray-100 rounded-lg p-4">

@@ -21,8 +21,14 @@ export default function SubscriptionPage() {
   const [period, setPeriod] = useState("monthly");
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
 
-  const load = async () => {
+    const load = async () => {
     try {
+      if (user) {
+        const sync = await axiosInstance.post("/subscription/sync");
+        if (sync.data.activated > 0) {
+          toast.success("We found a payment you made earlier and activated your plan.");
+        }
+      }
       const p = await axiosInstance.get("/subscription/plans");
       setPlans(p.data);
       if (user) {
@@ -38,7 +44,7 @@ export default function SubscriptionPage() {
     load();
   }, [user]);
 
-  const buy = async (plan: string) => {
+    const buy = async (plan: string, confirmDowngrade = false) => {
     if (!user) {
       toast.error("Please sign in to subscribe.");
       return;
@@ -53,10 +59,24 @@ export default function SubscriptionPage() {
         return;
       }
 
-      const { data } = await axiosInstance.post("/subscription/create-order", {
-        plan,
-        period,
-      });
+          let data: any;
+      try {
+        const res = await axiosInstance.post("/subscription/create-order", {
+          plan,
+          period,
+          confirmDowngrade,
+        });
+        data = res.data;
+      } catch (err: any) {
+        if (err?.response?.status === 409 && err.response.data?.needsConfirm) {
+          setBusyPlan(null);
+          if (window.confirm(err.response.data.message + "\n\nContinue?")) {
+            buy(plan, true);
+          }
+          return;
+        }
+        throw err;
+      }
 
       const rzp = new (window as any).Razorpay({
         key: data.key,
@@ -120,6 +140,12 @@ export default function SubscriptionPage() {
     }
   };
 
+    const RANK: Record<string, number> = { free: 0, bronze: 1, silver: 2, gold: 3 };
+  const buttonLabel = (key: string) => {
+    const current = me?.plan || "free";
+    if (key === current) return "Renew";
+    return RANK[key] > RANK[current] ? "Upgrade" : "Downgrade";
+  };
   return (
     <main className="flex-1 p-6">
       <div className="max-w-5xl space-y-6">
@@ -188,9 +214,7 @@ export default function SubscriptionPage() {
                 >
                   {busyPlan === key
                     ? "Please wait..."
-                    : me?.plan === key
-                    ? "Renew"
-                    : "Choose plan"}
+                    : buttonLabel(key)}
                 </Button>
               )}
             </div>

@@ -10,6 +10,7 @@ import {
   replyToComment,
   searchUsersForMention,
     reportComment,
+    getNotifications,
      getPendingReports,
      moderateCommentReport,
      translateComment,
@@ -45,6 +46,7 @@ const routes = express.Router();
 routes.post("/report/:id", verifyToken, reportComment);
 
 routes.get("/search-users", searchUsersForMention);
+routes.get("/notifications/me", verifyToken, getNotifications);
 
 // Admin: View pending comment reports
 routes.get(

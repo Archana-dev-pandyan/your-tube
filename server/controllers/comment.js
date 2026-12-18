@@ -1035,3 +1035,40 @@ export const translateComment = async (req, res) => {
     });
   }
 };
+// NOTIFICATIONS: replies to my comments and mentions of me
+export const getNotifications = async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ message: "Please log in" });
+
+    const mine = await comment.find({ userid: user._id }).select("_id").lean();
+    const myIds = mine.map((c) => String(c._id));
+
+    const items = await comment
+      .find({
+        userid: { $ne: user._id },
+        $and: [
+          { $or: [{ status: "visible" }, { status: { $exists: false } }] },
+          { $or: [{ parentComment: { $in: mine.map((c) => c._id) } }, { mentions: user._id }] },
+        ],
+      })
+      .sort({ commentedon: -1 })
+      .limit(20)
+      .select("videoid commentbody usercommented commentedon parentComment")
+      .lean();
+
+    return res.status(200).json(
+      items.map((i) => ({
+        id: i._id,
+        videoId: i.videoid,
+        from: i.usercommented,
+        text: i.commentbody.slice(0, 100),
+        at: i.commentedon,
+        type: myIds.includes(String(i.parentComment)) ? "reply" : "mention",
+      }))
+    );
+  } catch (error) {
+    console.error("Notifications error:", error);
+    return res.status(500).json({ message: "Something went wrong" });
+  }
+};

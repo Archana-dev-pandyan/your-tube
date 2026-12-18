@@ -9,6 +9,7 @@ const statusStyle: Record<string, string> = {
   otp_verified: "bg-green-100 text-green-700",
   otp_required: "bg-yellow-100 text-yellow-700",
   otp_failed: "bg-red-100 text-red-700",
+  session_revoked: "bg-gray-200 text-gray-700",
 };
 
 export default function SecurityPage() {
@@ -39,6 +40,16 @@ export default function SecurityPage() {
       }
     } catch {
       toast.error("Could not remove the device");
+    }
+  };
+    const signOutAll = async () => {
+    if (!window.confirm("Sign out of all devices and remove every trusted device?")) return;
+    try {
+      await axiosInstance.post("/user/security/sign-out-all");
+      toast.success("Signed out of all devices");
+      logout();
+    } catch {
+      toast.error("Could not sign out of all devices");
     }
   };
 
@@ -74,6 +85,9 @@ export default function SecurityPage() {
 
         <section>
           <h2 className="text-lg font-semibold mb-2">Trusted devices</h2>
+                    <Button variant="destructive" size="sm" className="mb-3" onClick={signOutAll}>
+            Sign out of all devices
+          </Button>
           {!data || data.devices.length === 0 ? (
             <p className="text-sm text-gray-500">No trusted devices.</p>
           ) : (

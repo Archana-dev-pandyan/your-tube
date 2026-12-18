@@ -112,9 +112,10 @@ export const startDownload = async (req, res) => {
     if (!videoDoc) {
       return res.status(404).json({ message: "Video not found" });
     }
-        if (PLAN_RANK[plan] < PLAN_RANK[videoDoc.requiredPlan || "free"]) {
+           const needed = String(videoDoc.requiredPlan || "free").trim().toLowerCase();
+    if (needed in PLAN_RANK && PLAN_RANK[plan] < PLAN_RANK[needed]) {
       return res.status(403).json({
-        message: `This is a ${videoDoc.requiredPlan} plan video. Please upgrade to download it.`,
+        message: `This is a ${needed} plan video. Please upgrade to download it.`,
       });
     }
 

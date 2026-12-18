@@ -73,10 +73,10 @@ export const createOrder = async (req, res) => {
     }
 
     // Upgrade / renew allowed. Downgrade only after the current plan ends.
-    if (isActive(user) && PLAN_RANK[plan] < PLAN_RANK[user.plan]) {
-      return res.status(400).json({
-        message:
-          "You can switch to a lower plan after your current plan expires.",
+       if (isActive(user) && PLAN_RANK[plan] < PLAN_RANK[user.plan] && !req.body.confirmDowngrade) {
+      return res.status(409).json({
+        needsConfirm: true,
+        message: `You are switching to a lower plan. It starts now, and the remaining time on your ${user.plan.toUpperCase()} plan is not refunded.`,
       });
     }
 
@@ -99,7 +99,7 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    const order = await razorpay.orders.create({
+   const order = await getRazorpay().orders.create({
       amount: price * 100, // paise
       currency: "INR",
       receipt: `rcpt_${Date.now()}`,
@@ -124,6 +124,36 @@ export const createOrder = async (req, res) => {
     console.error("Create order error:", error);
     return res.status(500).json({ message: "Could not create order" });
   }
+};
+
+// shared by verifyPayment and syncPayments
+const activate = async (user, sub, paymentId) => {
+  // claim the order atomically so verify and sync can never both activate it
+  const claimed = await subscription.findOneAndUpdate(
+    { _id: sub._id, status: { $ne: "paid" } },
+    { $set: { status: "paid" } },
+    { new: true }
+  );
+  if (!claimed) return sub; // someone else already activated it
+
+  const base =
+    isActive(user) && user.plan === claimed.plan ? new Date(user.planExpiry) : new Date();
+  const expiry = new Date(base.getTime() + PERIOD_DAYS[claimed.period] * 86400000);
+
+  claimed.paymentId = paymentId;
+  claimed.startDate = new Date();
+  claimed.expiryDate = expiry;
+  claimed.invoiceNumber = `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`;
+  await claimed.save();
+
+  user.plan = claimed.plan;
+  user.planExpiry = expiry;
+  await user.save();
+
+  sendInvoiceMail(user.email, claimed).catch((e) =>
+    console.error("Invoice mail failed:", e.message)
+  );
+  return claimed;
 };
 
 // VERIFY PAYMENT (the only place a plan is activated)
@@ -166,28 +196,8 @@ export const verifyPayment = async (req, res) => {
       return res.status(400).json({ message: "Payment verification failed" });
     }
 
-    // Renewing the same active plan stacks time on top of the remaining days
-    const base =
-      isActive(user) && user.plan === sub.plan ? new Date(user.planExpiry) : new Date();
-    const expiry = new Date(base.getTime() + PERIOD_DAYS[sub.period] * 86400000);
-
-    sub.paymentId = razorpay_payment_id;
-    sub.status = "paid";
-    sub.startDate = new Date();
-    sub.expiryDate = expiry;
-    sub.invoiceNumber = `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`;
-    await sub.save();
-
-    user.plan = sub.plan;
-    user.planExpiry = expiry;
-    await user.save();
-
-    // Email failure must never undo a successful payment
-    sendInvoiceMail(user.email, sub).catch((e) =>
-      console.error("Invoice mail failed:", e.message)
-    );
-
-    return res.status(200).json({ message: "Subscription activated", subscription: sub });
+      const activated = await activate(user, sub, razorpay_payment_id);
+   return res.status(200).json({ message: "Subscription activated", subscription: activated });
   } catch (error) {
     console.error("Verify payment error:", error);
     return res.status(500).json({ message: "Verification error" });
@@ -235,6 +245,42 @@ export const cancelSubscription = async (req, res) => {
     });
   } catch (error) {
     console.error("Cancel subscription error:", error);
+    return res.status(500).json({ message: "Something went wrong" });
+  }
+};
+
+// finds payments that succeeded at Razorpay but were never confirmed by the browser
+export const syncPayments = async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ message: "User not found" });
+
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const pending = await subscription.find({
+      userid: user._id,
+      status: "created",
+      createdAt: { $gt: since },
+    });
+
+    let activated = 0;
+    for (const sub of pending) {
+      try {
+        const result = await getRazorpay().orders.fetchPayments(sub.orderId);
+        const paid = (result.items || []).find(
+          (p) => p.status === "captured" && p.amount === sub.amount * 100
+        );
+        if (paid) {
+          await activate(user, sub, paid.id);
+          activated += 1;
+        }
+      } catch (error) {
+        console.error("Payment sync error:", error.message);
+      }
+    }
+
+    return res.status(200).json({ activated });
+  } catch (error) {
+    console.error("Sync payments error:", error);
     return res.status(500).json({ message: "Something went wrong" });
   }
 };

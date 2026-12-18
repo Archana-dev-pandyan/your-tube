@@ -47,3 +47,5 @@ export const PLANS = {
     ],
   },
 };
+export const getFreeWatchSeconds = () =>
+  Number(process.env.FREE_WATCH_SECONDS) || 30 * 60;

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import UAParser from "ua-parser-js";
 import users from "../Modals/Auth.js";
 import loginHistory from "../Modals/loginHistory.js";
+import { adminAuth } from "../config/firebaseAdmin.js";
 import trustedDevice from "../Modals/trustedDevice.js";
 import otpChallenge from "../Modals/otpChallenge.js";
 import { sendOtpMail } from "../utils/mailer.js";
@@ -145,17 +146,31 @@ const upsertTrustedDevice = (user, ctx) =>
         lastUsedAt: new Date(),
         revoked: false,
       },
-      $addToSet: { ips: ctx.ip, locations: locKey(ctx) },
+           $addToSet: {
+        ips: ctx.ip,
+        ...(ctx.city !== "Unknown" && ctx.state !== "Unknown"
+          ? { locations: locKey(ctx) }
+          : {}),
+      },
     },
     { upsert: true, new: true }
   );
 
 // Theme is set automatically at a fresh login, unless the user chose one manually
 const finalizeLogin = async (user, freshLogin) => {
+  const before = user.theme;
   if (!user.theme || (freshLogin && user.themeSource !== "manual")) {
     user.theme = themeForNow();
     await user.save();
   }
+  // TEMPORARY: remove after testing
+  console.log("[theme]", {
+    freshLogin,
+    themeSource: user.themeSource,
+    before,
+    after: user.theme,
+    hourOverride: process.env.THEME_TEST_HOUR || null,
+  });
   return user;
 };
 
@@ -172,7 +187,10 @@ const evaluateRisk = async (user, ctx) => {
     reasons.push("New or untrusted browser/device");
   } else {
     if (!trusted.ips.includes(ctx.ip)) reasons.push("New IP address");
-    if (!trusted.locations.includes(locKey(ctx))) reasons.push("Different city or state");
+       const locationKnown = ctx.city !== "Unknown" && ctx.state !== "Unknown";
+    if (locationKnown && !trusted.locations.includes(locKey(ctx))) {
+      reasons.push("Different city or state");
+    }
   }
 
   return { trusted, reasons };
@@ -438,6 +456,25 @@ export const revokeDevice = async (req, res) => {
     return res.status(200).json({ message: "Device removed" });
   } catch (error) {
     console.error("Revoke device error:", error);
+    return res.status(500).json({ message: "Something went wrong" });
+  }
+};
+
+// SIGN OUT EVERYWHERE: ends every login session and removes all trusted devices
+export const signOutEverywhere = async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ message: "User not found" });
+
+    await trustedDevice.updateMany({ userid: user._id }, { revoked: true });
+    await adminAuth.revokeRefreshTokens(req.firebaseUser.uid);
+
+    const ctx = await buildContext(req);
+    await recordLogin(user, ctx, "session_revoked", "Signed out of all devices");
+
+    return res.status(200).json({ message: "Signed out of all devices" });
+  } catch (error) {
+    console.error("Sign out everywhere error:", error);
     return res.status(500).json({ message: "Something went wrong" });
   }
 };

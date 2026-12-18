@@ -6,6 +6,7 @@ import {
   createOrder,
   verifyPayment,
   markPaymentIssue,
+  syncPayments,
   cancelSubscription,
 } from "../controllers/subscription.js";
 
@@ -17,5 +18,6 @@ routes.post("/create-order", verifyToken, createOrder);
 routes.post("/verify", verifyToken, verifyPayment);
 routes.post("/payment-issue", verifyToken, markPaymentIssue);
 routes.post("/cancel", verifyToken, cancelSubscription);
+routes.post("/sync", verifyToken, syncPayments);
 
 export default routes;

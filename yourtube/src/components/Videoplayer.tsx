@@ -29,6 +29,7 @@ interface VideoPlayerProps {
   onNext?: () => void;
   theater?: boolean;
   onTheaterChange?: (value: boolean) => void;
+  freeLimit?: { limit: number; watched: number } | null;
 }
 
 const BACKEND_URL =
@@ -65,6 +66,7 @@ export default function VideoPlayer({
   onNext,
   theater = false,
   onTheaterChange,
+  freeLimit,
 }: VideoPlayerProps) {
   const { user } = useUser();
 
@@ -100,6 +102,11 @@ export default function VideoPlayer({
   const [notice, setNotice] = useState("");
     const lastMoveRef = useRef(0);
   const [activity, setActivity] = useState(0);
+    const [limitReached, setLimitReached] = useState(
+    !!freeLimit && freeLimit.watched >= freeLimit.limit
+  );
+  const limitRef = useRef(limitReached);
+  limitRef.current = limitReached;
 
   const videoUrl = mediaUrl(video?.filepath);
   const LS_KEY = `yt-progress-${video._id}`;
@@ -164,7 +171,23 @@ export default function VideoPlayer({
     };
   }, [video._id, user?._id]);
 
-  
+  // Free plan: report watched time every 5 seconds and stop at the daily limit
+  useEffect(() => {
+    if (!freeLimit || !playing) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await axiosInstance.post("/video/watch-time", { seconds: 5 });
+        if (res.data.limitReached) {
+          videoRef.current?.pause();
+          setLimitReached(true);
+        }
+      } catch {
+        /* try again next tick */
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [freeLimit, playing]);
+
 
   // save on leaving the page / switching videos
   useEffect(() => {
@@ -477,7 +500,17 @@ export default function VideoPlayer({
     }
   };
 
+      if (limitRef.current) {
+      videoRef.current?.pause();
+      return;
+    }
+
   const onPlay = () => {
+        if (limitRef.current) {
+      videoRef.current?.pause();
+      return;
+    }
+
     setPlaying(true);
     setCountdown(null);
     // only one video may play at a time
@@ -592,6 +625,18 @@ export default function VideoPlayer({
           />
         ))}
       </video>
+
+            {limitReached && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/90 p-6 text-center text-white">
+          <p className="text-lg font-semibold">Daily watch limit reached</p>
+          <p className="text-sm opacity-80">
+            The Free plan includes 30 minutes of watch time per day. Upgrade for unlimited viewing.
+          </p>
+          <a href="/subscription" className="rounded-full bg-white px-4 py-1.5 text-sm text-black">
+            View plans
+          </a>
+        </div>
+      )}
 
       {/* loading indicator */}
       {loading && (

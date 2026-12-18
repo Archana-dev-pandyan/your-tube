@@ -1,7 +1,9 @@
 import { Bell, Menu, Mic, Search, User, VideoIcon, Moon, Sun } from "lucide-react";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button } from "./ui/button";
 import Link from "next/link";
+import { formatDistanceToNow } from "date-fns";
+import axiosInstance from "@/lib/axiosinstance";
 import { Input } from "./ui/input";
 import {
   DropdownMenu,
@@ -26,6 +28,59 @@ const Header = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isdialogeopen, setisdialogeopen] = useState(false);
   const router = useRouter();
+    const [listening, setListening] = useState(false);
+  const [notifs, setNotifs] = useState<any[]>([]);
+  const [seenAt, setSeenAt] = useState(0);
+
+  const startVoiceSearch = () => {
+    const SR =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      alert("Voice search is not supported in this browser. Please use Chrome or Edge.");
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.onstart = () => setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.onresult = (e: any) => {
+      const text = e.results[0][0].transcript;
+      setSearchQuery(text);
+      router.push(`/search?q=${encodeURIComponent(text)}`);
+    };
+    rec.start();
+  };
+
+  useEffect(() => {
+    setSeenAt(Number(localStorage.getItem("notif-seen") || 0));
+  }, []);
+
+  const loadNotifs = async () => {
+    try {
+      const res = await axiosInstance.get("/comment/notifications/me");
+      setNotifs(res.data);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  useEffect(() => {
+    if (user) loadNotifs();
+  }, [user]);
+
+  const unread = notifs.filter((n) => new Date(n.at).getTime() > seenAt).length;
+
+  const onBellOpen = (open: boolean) => {
+    if (open) {
+      loadNotifs();
+    } else {
+      const t = Date.now();
+      localStorage.setItem("notif-seen", String(t));
+      setSeenAt(t);
+    }
+  };
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
@@ -73,7 +128,14 @@ const Header = () => {
             <Search className="w-5 h-5" />
           </Button>
         </div>
-        <Button variant="ghost" size="icon" className="rounded-full">
+               <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={`rounded-full ${listening ? "bg-red-100 text-red-600" : ""}`}
+          onClick={startVoiceSearch}
+          title="Search with your voice"
+        >
           <Mic className="w-5 h-5" />
         </Button>
       </form>
@@ -93,11 +155,44 @@ const Header = () => {
                 <Moon className="w-6 h-6" />
               )}
             </Button>
-              <VideoIcon className="w-6 h-6" />
-            
-            <Button variant="ghost" size="icon">
-              <Bell className="w-6 h-6" />
-            </Button>
+                          <Link href="/call">
+              <Button variant="ghost" size="icon" title="Video call">
+                <VideoIcon className="w-6 h-6" />
+              </Button>
+            </Link>
+
+            <DropdownMenu onOpenChange={onBellOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="relative" title="Notifications">
+                  <Bell className="w-6 h-6" />
+                  {unread > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-[10px] text-white">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80 max-h-96 overflow-y-auto">
+                {notifs.length === 0 ? (
+                  <p className="p-4 text-sm text-gray-500">No notifications yet.</p>
+                ) : (
+                  notifs.map((n) => (
+                    <DropdownMenuItem key={n.id} asChild>
+                      <Link href={`/watch/${n.videoId}`} className="flex flex-col items-start gap-0.5">
+                        <span className="text-sm">
+                          <b>{n.from}</b>{" "}
+                          {n.type === "reply" ? "replied to your comment" : "mentioned you"}
+                        </span>
+                        <span className="line-clamp-1 text-xs text-gray-500">{n.text}</span>
+                        <span className="text-xs text-gray-400">
+                          {formatDistanceToNow(new Date(n.at))} ago
+                        </span>
+                      </Link>
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button

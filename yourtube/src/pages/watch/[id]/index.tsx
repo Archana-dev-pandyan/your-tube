@@ -1,6 +1,9 @@
 
 import Comments from "@/components/Comments";
 import RelatedVideos from "@/components/RelatedVideos";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { useUser } from "@/lib/AuthContext";
 import VideoInfo from "@/components/VideoInfo";
 import Videoplayer from "@/components/Videoplayer";
 import axiosInstance from "@/lib/axiosinstance";
@@ -15,6 +18,8 @@ const WatchPage = () => {
   const [currentVideo, setCurrentVideo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [theater, setTheater] = useState(false);
+    const { user } = useUser();
+  const [access, setAccess] = useState<any>(null);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -43,6 +48,19 @@ const WatchPage = () => {
     fetchVideo();
   }, [router.isReady, id]);
 
+    useEffect(() => {
+    if (!currentVideo?._id) return;
+    let cancelled = false;
+    setAccess(null);
+    axiosInstance
+      .get(`/video/access/${currentVideo._id}`)
+      .then((r) => { if (!cancelled) setAccess(r.data); })
+      .catch(() => {
+        if (!cancelled) setAccess({ allowed: !currentVideo.locked, filepath: currentVideo.filepath });
+      });
+    return () => { cancelled = true; };
+  }, [currentVideo?._id, user?._id]);
+
   if (loading) {
     return <div>Loading video...</div>;
   }
@@ -65,14 +83,43 @@ const WatchPage = () => {
               theater ? "lg:col-span-3" : "lg:col-span-2"
             } space-y-4`}
           >
-            <Videoplayer
-              key={currentVideo._id}
-              video={currentVideo}
-              nextVideo={nextVideo}
-              onNext={() => nextVideo && router.push(`/watch/${nextVideo._id}`)}
-              theater={theater}
-              onTheaterChange={setTheater}
-            />
+                      
+{access === null ? (
+  <div className="flex aspect-video items-center justify-center rounded-lg bg-black text-white">
+    Loading...
+  </div>
+) : !access.allowed ? (
+  <div className="flex aspect-video flex-col items-center justify-center gap-3 rounded-lg bg-black p-6 text-center text-white">
+    <p className="text-lg font-semibold">
+      This is a {access.requiredPlan} plan video
+    </p>
+    <p className="text-sm opacity-80">
+      {user ? "Upgrade your plan to watch it." : "Sign in and upgrade to watch it."}
+    </p>
+    <Link href="/subscription">
+      <Button>View plans</Button>
+    </Link>
+  </div>
+) : access.fileMissing ? (
+  <div className="flex aspect-video items-center justify-center rounded-lg bg-black p-6 text-center text-white">
+    This video's file is not available on the server right now.
+  </div>
+) : (
+  <Videoplayer
+    key={currentVideo._id}
+    video={{ ...currentVideo, filepath: access.filepath || currentVideo.filepath }}
+    freeLimit={
+      access.freeLimitSeconds
+        ? { limit: access.freeLimitSeconds, watched: access.watchedSeconds }
+        : null
+    }
+    nextVideo={nextVideo}
+    onNext={() => nextVideo && router.push(`/watch/${nextVideo._id}`)}
+    theater={theater}
+    onTheaterChange={setTheater}
+  />
+)}
+
 
             <VideoInfo video={currentVideo} />
 
