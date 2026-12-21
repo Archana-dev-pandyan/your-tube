@@ -1,16 +1,14 @@
-import { Transform } from "stream";
-import { pipeline } from "stream";
 import fs from "fs";
 import path from "path";
 import jwt from "jsonwebtoken";
 import UAParser from "ua-parser-js";
+import { pipeline, Readable } from "stream";
 import { fileURLToPath } from "url";
-import { DAILY_DOWNLOADS, PLAN_RANK } from "../config/plans.js";
 import download from "../Modals/download.js";
 import downloadQuota from "../Modals/downloadQuota.js";
 import users from "../Modals/Auth.js";
 import video from "../Modals/video.js";
-
+import { DAILY_DOWNLOADS, PLAN_RANK } from "../config/plans.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.resolve(__dirname, "..");
@@ -19,14 +17,12 @@ const MAX_DEVICES = 3;
 const REQUIRE_REGISTERED_DEVICE = true; // set false to switch the device rule off
 const STALE_MINUTES = 15;
 
-// Same pattern as your comment controller
 const getAuthenticatedUser = async (req) => {
   const email = req.firebaseUser?.email;
   if (!email) return null;
   return await users.findOne({ email });
 };
 
-// Expired plans count as Free immediately, even before Task 3's cleanup job exists
 const getEffectivePlan = (user) => {
   if (
     user.plan &&
@@ -45,11 +41,31 @@ const istDay = () =>
 const getIp = (req) =>
   (req.headers["x-forwarded-for"]?.split(",")[0] || req.socket.remoteAddress || "").trim();
 
-// Works with "uploads/xxx.mp4" (what multer saved) from any start folder
-const resolveVideoPath = (v) =>
-  v?.filepath ? path.resolve(SERVER_ROOT, v.filepath) : null;
+const isRemote = (p) => /^https?:\/\//i.test(p || "");
 
-// Atomic: only increments while under the limit, so two devices can't both take the last slot
+// works for a Cloudinary link or a file on the server's disk
+const fileInfo = async (v) => {
+  if (!v?.filepath) return null;
+
+  if (isRemote(v.filepath)) {
+    try {
+      const r = await fetch(v.filepath, { method: "HEAD", signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return null;
+      return {
+        remote: true,
+        url: v.filepath,
+        size: Number(r.headers.get("content-length")) || Number(v.filesize) || 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  const abs = path.resolve(SERVER_ROOT, v.filepath);
+  if (!fs.existsSync(abs)) return null;
+  return { remote: false, path: abs, size: fs.statSync(abs).size };
+};
+
 const reserveSlot = async (userid, dayKey, limit) => {
   try {
     const doc = await downloadQuota.findOneAndUpdate(
@@ -59,7 +75,7 @@ const reserveSlot = async (userid, dayKey, limit) => {
     );
     return !!doc;
   } catch (error) {
-    if (error.code === 11000) return false; // row exists and is already at the limit
+    if (error.code === 11000) return false;
     throw error;
   }
 };
@@ -70,14 +86,18 @@ const releaseSlot = (userid, dayKey) =>
     { $inc: { used: -1 } }
   );
 
-// Downloads stuck in "started" (tab closed, server restart) -> interrupted + quota refunded
+const failRecord = async (record) => {
+  record.status = "failed";
+  if (record.countsAgainstQuota) {
+    await releaseSlot(record.userid, record.dayKey);
+    record.countsAgainstQuota = false;
+  }
+  await record.save();
+};
+
 const cleanupStale = async (userid) => {
   const cutoff = new Date(Date.now() - STALE_MINUTES * 60 * 1000);
-  const stale = await download.find({
-    userid,
-    status: "started",
-    createdAt: { $lt: cutoff },
-  });
+  const stale = await download.find({ userid, status: "started", createdAt: { $lt: cutoff } });
 
   for (const item of stale) {
     item.status = "interrupted";
@@ -93,45 +113,32 @@ const cleanupStale = async (userid) => {
 export const startDownload = async (req, res) => {
   try {
     const authenticatedUser = await getAuthenticatedUser(req);
-    if (!authenticatedUser) {
-      return res.status(401).json({ message: "User not found" });
-    }
+    if (!authenticatedUser) return res.status(401).json({ message: "User not found" });
 
     const deviceId = req.headers["x-device-id"];
-    if (!deviceId) {
-      return res.status(400).json({ message: "Device ID missing" });
-    }
+    if (!deviceId) return res.status(400).json({ message: "Device ID missing" });
 
-    // 1. Subscription -> plan -> daily limit
     const plan = getEffectivePlan(authenticatedUser);
     const limit = DAILY_DOWNLOADS[plan];
     const dayKey = istDay();
 
-    // 2. Video exists and its file is accessible
     const videoDoc = await video.findById(req.params.videoId);
-    if (!videoDoc) {
-      return res.status(404).json({ message: "Video not found" });
-    }
-           const needed = String(videoDoc.requiredPlan || "free").trim().toLowerCase();
+    if (!videoDoc) return res.status(404).json({ message: "Video not found" });
+
+    const needed = String(videoDoc.requiredPlan || "free").trim().toLowerCase();
     if (needed in PLAN_RANK && PLAN_RANK[plan] < PLAN_RANK[needed]) {
       return res.status(403).json({
         message: `This is a ${needed} plan video. Please upgrade to download it.`,
       });
     }
 
-    const filePath = resolveVideoPath(videoDoc);
-    if (!filePath || !fs.existsSync(filePath)) {
-      return res.status(404).json({
-        message: "Video file is not available for download",
-      });
+    const info = await fileInfo(videoDoc);
+    if (!info) {
+      return res.status(404).json({ message: "Video file is not available for download" });
     }
 
-    // 3. Registered devices = distinct devices already used for downloads
     if (REQUIRE_REGISTERED_DEVICE) {
-      const devices = await download.distinct("deviceId", {
-        userid: authenticatedUser._id,
-      });
-
+      const devices = await download.distinct("deviceId", { userid: authenticatedUser._id });
       if (!devices.includes(deviceId) && devices.length >= MAX_DEVICES) {
         return res.status(403).json({
           message: `Downloads are limited to ${MAX_DEVICES} registered devices.`,
@@ -141,7 +148,6 @@ export const startDownload = async (req, res) => {
 
     await cleanupStale(authenticatedUser._id);
 
-    // 4. Duplicate / refresh: same video, same day, already counted -> reuse, no extra quota
     let record = await download.findOne({
       userid: authenticatedUser._id,
       videoid: videoDoc._id,
@@ -151,9 +157,7 @@ export const startDownload = async (req, res) => {
     });
 
     if (!record) {
-      // 5. Atomic quota reservation (handles simultaneous multi-device requests)
       const reserved = await reserveSlot(authenticatedUser._id, dayKey, limit);
-
       if (!reserved) {
         return res.status(429).json({
           message:
@@ -169,7 +173,7 @@ export const startDownload = async (req, res) => {
         userid: authenticatedUser._id,
         videoid: videoDoc._id,
         videotitle: videoDoc.videotitle,
-        fileSize: fs.statSync(filePath).size,
+        fileSize: info.size,
         plan,
         dayKey,
         ip: getIp(req),
@@ -179,11 +183,10 @@ export const startDownload = async (req, res) => {
         deviceId,
       });
     } else if (record.status === "completed") {
-      record.status = "started"; // downloading the same file again today is free
+      record.status = "started";
       await record.save();
     }
 
-    // 6. Short-lived signed token authorizes the real file request
     const token = jwt.sign(
       { did: String(record._id), uid: String(authenticatedUser._id) },
       process.env.DOWNLOAD_SECRET,
@@ -197,11 +200,9 @@ export const startDownload = async (req, res) => {
   }
 };
 
-// STREAM FILE (no verifyToken: a browser navigation can't send the Authorization header,
-// so the signed token is the authorization)
+// STREAM FILE (the signed token is the authorization)
 export const streamFile = async (req, res) => {
   let payload;
-
   try {
     payload = jwt.verify(req.params.token, process.env.DOWNLOAD_SECRET);
   } catch {
@@ -214,25 +215,26 @@ export const streamFile = async (req, res) => {
       userid: payload.uid,
       status: "started",
     });
-
-    if (!record) {
-      return res.status(410).json({ message: "Download link already used" });
-    }
+    if (!record) return res.status(410).json({ message: "Download link already used" });
 
     const videoDoc = await video.findById(record.videoid);
-    const filePath = resolveVideoPath(videoDoc);
+    const info = await fileInfo(videoDoc);
 
-    if (!filePath || !fs.existsSync(filePath)) {
-      record.status = "failed";
-      if (record.countsAgainstQuota) {
-        await releaseSlot(record.userid, record.dayKey);
-        record.countsAgainstQuota = false;
-      }
-      await record.save();
+    if (!info) {
+      await failRecord(record);
       return res.status(404).json({ message: "File missing" });
     }
 
-    // When the connection closes, decide completed vs interrupted
+    let upstream = null;
+    if (info.remote) {
+      upstream = await fetch(info.url).catch(() => null);
+      if (!upstream || !upstream.ok || !upstream.body) {
+        await failRecord(record);
+        return res.status(502).json({ message: "The video file could not be fetched" });
+      }
+    }
+
+    // when the connection closes, decide completed vs interrupted
     res.on("close", async () => {
       try {
         const finished = res.writableFinished;
@@ -240,9 +242,8 @@ export const streamFile = async (req, res) => {
         if (!fresh || fresh.status !== "started") return;
 
         fresh.status = finished ? "completed" : "interrupted";
-
         if (!finished && fresh.countsAgainstQuota) {
-          await releaseSlot(fresh.userid, fresh.dayKey); // interrupted costs no quota
+          await releaseSlot(fresh.userid, fresh.dayKey);
           fresh.countsAgainstQuota = false;
         }
         await fresh.save();
@@ -251,44 +252,31 @@ export const streamFile = async (req, res) => {
       }
     });
 
-      const safeName =
+    const safeName =
       (videoDoc.videotitle || "video").replace(/[^\w\- ]+/g, "").trim() || "video";
-    const fileName = `${safeName}${path.extname(filePath) || ".mp4"}`;
+    const ext = path.extname(String(videoDoc.filepath).split("?")[0]) || ".mp4";
+    const fileName = `${safeName}${ext}`;
 
-    // TEMPORARY: slow download so you can cancel it mid-way (testing only)
-    if (process.env.DOWNLOAD_SLOW_TEST === "true") {
-      res.setHeader("Content-Type", "video/mp4");
-      res.setHeader("Content-Length", fs.statSync(filePath).size);
+    if (upstream) {
+      res.setHeader("Content-Type", upstream.headers.get("content-type") || "video/mp4");
+      const length = upstream.headers.get("content-length");
+      if (length) res.setHeader("Content-Length", length);
       res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-
-      const slow = new Transform({
-        transform(chunk, enc, cb) {
-          setTimeout(() => cb(null, chunk), 200); // ~300 KB/s
-        },
-      });
-
-      return pipeline(
-        fs.createReadStream(filePath, { highWaterMark: 64 * 1024 }),
-        slow,
-        res,
-        () => {} // errors on cancel are expected
-      );
+      return pipeline(Readable.fromWeb(upstream.body), res, () => {});
     }
 
-    return res.download(filePath, fileName);
+    return res.download(info.path, fileName);
   } catch (error) {
     console.error("Stream file error:", error);
     return res.status(500).json({ message: "Something went wrong" });
   }
 };
 
-// MY DOWNLOADS (history + remaining quota)
+// MY DOWNLOADS
 export const getMyDownloads = async (req, res) => {
   try {
     const authenticatedUser = await getAuthenticatedUser(req);
-    if (!authenticatedUser) {
-      return res.status(401).json({ message: "User not found" });
-    }
+    if (!authenticatedUser) return res.status(401).json({ message: "User not found" });
 
     const plan = getEffectivePlan(authenticatedUser);
     const limit = DAILY_DOWNLOADS[plan];
@@ -299,7 +287,7 @@ export const getMyDownloads = async (req, res) => {
     });
     const used = quota?.used || 0;
 
-        const list = await download
+    const list = await download
       .find({ userid: authenticatedUser._id })
       .populate("videoid", "filepath")
       .sort({ createdAt: -1 });
@@ -309,7 +297,7 @@ export const getMyDownloads = async (req, res) => {
       dailyLimit: limit,
       used,
       remaining: Math.max(limit - used, 0),
-            downloads: list.map((item) => ({
+      downloads: list.map((item) => ({
         id: item._id,
         videoId: item.videoid?._id || item.videoid,
         title: item.videotitle,

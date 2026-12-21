@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { mediaUrl } from "@/lib/media";
 import { formatDistanceToNow } from "date-fns";
 import { MoreVertical, X, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -116,12 +117,7 @@ export default function HistoryContent() {
           if (!video || typeof video !== "object") {
             return null;
           }
-
-          const videoPath = video.filepath?.replace(/\\/g, "/");
-
-          const videoUrl = videoPath
-            ? `${BACKEND_URL}/${videoPath}`
-            : "";
+            const videoUrl = mediaUrl(video.filepath);
 
           return (
             <div key={item._id} className="flex gap-4 group">

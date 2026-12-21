@@ -984,6 +984,8 @@ export const translateComment = async (req, res) => {
       const url = new URL("https://api.mymemory.translated.net/get");
 
       url.searchParams.set("q", chunk);
+            // identifying yourself with an email raises the free daily limit
+      url.searchParams.set("de", process.env.MYMEMORY_EMAIL || process.env.MAIL_FROM || "archupandyan@gmail.com");
       url.searchParams.set("langpair", `${sourceLanguage}|${language}`);
 
       const response = await fetch(url, {
@@ -992,17 +994,21 @@ export const translateComment = async (req, res) => {
 
       const data = await response.json();
 
-      if (
-        !response.ok ||
-        data.responseStatus !== 200 ||
-        !data.responseData?.translatedText
-      ) {
+            const translated = data.responseData?.translatedText || "";
+      const quotaHit = translated.toUpperCase().includes("MYMEMORY WARNING");
+
+      if (!response.ok || Number(data.responseStatus) !== 200 || !translated || quotaHit) {
+        console.error("MyMemory failed:", response.status, data.responseStatus, data.responseDetails);
+        return res.status(502).json({
+          message: "Translation service is busy right now. Please try again in a moment.",
+        });
+      } {
         return res.status(502).json({
           message: "Translation service failed. Please try again.",
         });
       }
 
-      translatedChunks.push(data.responseData.translatedText);
+      translatedChunks.push(translated);
     }
 
     const translatedText = translatedChunks.join("");

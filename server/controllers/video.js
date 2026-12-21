@@ -2,6 +2,7 @@ import video from "../Modals/video.js";
 import users from "../Modals/Auth.js";
 import watchUsage from "../Modals/watchUsage.js";
 import { PLAN_RANK, getFreeWatchSeconds } from "../config/plans.js";
+import { v2 as cloudinary } from "cloudinary";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -22,25 +23,51 @@ const planOf = (u) =>
 const istDay = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+// uploads to Cloudinary when it is configured, otherwise keeps the local-disk behaviour
 export const uploadvideo = async (req, res) => {
   if (req.file === undefined) {
     return res.status(404).json({ message: "plz upload a mp4 video file only" });
   }
+
+  const useCloud = !!process.env.CLOUDINARY_CLOUD_NAME;
+
   try {
+    let storedPath = req.file.path;
+    let storedSize = req.file.size;
+
+    if (useCloud) {
+      cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+      });
+           const result = await cloudinary.uploader.upload(req.file.path, {
+        resource_type: "video",
+        folder: "yourtube",
+      });
+      if (!result?.secure_url) throw new Error("Cloudinary returned no link");
+      storedPath = result.secure_url;
+      storedSize = result.bytes || req.file.size;
+      storedPath = result.secure_url;
+      storedSize = result.bytes || req.file.size;
+    }
+
     const file = new video({
       videotitle: req.body.videotitle,
       filename: req.file.originalname,
-      filepath: req.file.path,
+      filepath: storedPath,
       filetype: req.file.mimetype,
-      filesize: req.file.size,
+      filesize: storedSize,
       videochanel: req.body.videochanel,
       uploader: req.body.uploader,
     });
     await file.save();
     return res.status(201).json("file uploaded successfully");
   } catch (error) {
-    console.error(" error:", error);
-    return res.status(500).json({ message: "Something went wrong" });
+    console.error("Upload error:", error?.message || error);
+    return res.status(500).json({ message: "Upload failed. Please try again." });
+  } finally {
+    if (useCloud) fs.promises.unlink(req.file.path).catch(() => {});
   }
 };
 
@@ -74,8 +101,11 @@ export const getVideoAccess = async (req, res) => {
     const required = requiredPlanOf(v);
     const allowed = PLAN_RANK[plan] >= PLAN_RANK[required];
 
+        const remote = /^https?:\/\//i.test(v.filepath || "");
     const fileMissing =
-      allowed && !(v.filepath && fs.existsSync(path.resolve(SERVER_ROOT, v.filepath)));
+      allowed &&
+      !remote &&
+      !(v.filepath && fs.existsSync(path.resolve(SERVER_ROOT, v.filepath)));
 
     // TEMPORARY: remove after testing
 

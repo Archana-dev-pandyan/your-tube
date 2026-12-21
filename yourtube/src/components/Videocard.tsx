@@ -2,16 +2,13 @@
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Avatar, AvatarFallback } from "./ui/avatar";
+import { mediaUrl } from "@/lib/media";
 
 const BACKEND_URL =
   process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5000";
 
 export default function VideoCard({ video }: any) {
-  const videoPath = video?.filepath?.replace(/\\/g, "/");
-
-  const videoUrl = videoPath
-    ? `${BACKEND_URL}/${videoPath.replace(/^\/+/, "")}`
-    : "";
+const videoUrl = mediaUrl(video?.filepath);
 
   return (
     <Link href={`/watch/${video?._id}`} className="group">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+
 import {
   Loader2,
   Maximize,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { useUser } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
+import { mediaUrl } from "@/lib/media";
 
 interface VideoPlayerProps {
   video: {
@@ -41,7 +43,7 @@ const SAVE_EVERY_MS = 5000;
 const AUTOPLAY_SECONDS = 5;
 const CONTROLS_HIDE_MS = 3000;
 const BUTTON_SEEK = 10; // seconds, for the 10s buttons
-const ARROW_SEEK = 5; // seconds, for arrow keys
+const ARROW_SEEK = 10; // seconds, for arrow keys
 const SHIFT_SEEK = 30; // seconds, for Shift + arrow keys
 
 const clamp = (n: number, min: number, max: number) =>
@@ -57,8 +59,7 @@ const fmt = (s: number) => {
     : `${m}:${String(sec).padStart(2, "0")}`;
 };
 
-const mediaUrl = (path?: string) =>
-  path ? `${BACKEND_URL}/${path.replace(/\\/g, "/").replace(/^\/+/, "")}` : "";
+
 
 export default function VideoPlayer({
   video,

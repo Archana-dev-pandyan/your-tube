@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { mediaUrl } from "@/lib/media";
 import axiosInstance from "@/lib/axiosinstance";
 import { useUser } from "@/lib/AuthContext";
 
@@ -86,8 +87,7 @@ export default function DownloadsContent() {
         </div>
       ) : (
         downloads.map((item) => {
-          const path = item.filepath?.replace(/\\/g, "/");
-          const videoUrl = path ? `${BACKEND_URL}/${path}` : "";
+            const videoUrl = mediaUrl(item.filepath);
 
           return (
             <div key={item.id} className="flex gap-4 group">
