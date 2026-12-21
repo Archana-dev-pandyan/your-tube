@@ -164,13 +164,7 @@ const finalizeLogin = async (user, freshLogin) => {
     await user.save();
   }
   // TEMPORARY: remove after testing
-  console.log("[theme]", {
-    freshLogin,
-    themeSource: user.themeSource,
-    before,
-    after: user.theme,
-    hourOverride: process.env.THEME_TEST_HOUR || null,
-  });
+ 
   return user;
 };
 

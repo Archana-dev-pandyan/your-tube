@@ -29,15 +29,22 @@ type PeerEntry = { pc: RTCPeerConnection; initiator: boolean; pending: RTCIceCan
 type Phase = "loading" | "preview" | "in-call" | "ended" | "error";
 type Quality = "good" | "fair" | "poor";
 
+const TURN_URLS = (process.env.NEXT_PUBLIC_TURN_URL || "")
+  .split(",")
+  .map((u) => u.trim())
+  .filter(Boolean);
+
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
-  ...(process.env.NEXT_PUBLIC_TURN_URL
-    ? [{
-        urls: process.env.NEXT_PUBLIC_TURN_URL,
-        username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-        credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
-      }]
+  ...(TURN_URLS.length
+    ? [
+        {
+          urls: TURN_URLS,
+          username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+        },
+      ]
     : []),
 ];
 
@@ -824,13 +831,18 @@ export default function CallRoom({ roomId }: { roomId: string }) {
   // ----- in the call -----
   const remoteList = Object.values(participants).filter((p) => p.id !== selfId);
   const tileCount = remoteList.length + 1;
-  const cols = tileCount <= 1 ? 1 : tileCount <= 4 ? 2 : 3;
+   const gridClass =
+    tileCount <= 1
+      ? "grid-cols-1"
+      : tileCount <= 4
+      ? "grid-cols-1 sm:grid-cols-2"
+      : "grid-cols-2 lg:grid-cols-3";
   const roleOf = (p: Participant) => (p.isHost ? "Host" : p.isCoHost ? "Co-host" : "");
   const btn = "rounded-full p-3 text-white hover:bg-white/20 transition-colors";
   const shareBlocked = !room.perms.screenShare && !canModerate;
 
   return (
-    <main className="relative flex h-[calc(100vh-57px)] flex-1 flex-col bg-neutral-900 text-white">
+    <main className="relative flex h-[calc(100dvh-57px)]flex-1 flex-col bg-neutral-900 text-white">
       {toast}
 
       {connLost && (
@@ -860,10 +872,7 @@ export default function CallRoom({ roomId }: { roomId: string }) {
 
       <div className="flex min-h-0 flex-1">
         {/* video grid */}
-        <div
-          className="grid flex-1 content-center gap-2 overflow-auto p-2"
-          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-        >
+    <div className={`grid flex-1 content-center gap-2 overflow-auto p-2 ${gridClass}`}> 
           <CallTile
             stream={localStream}
             name={me?.name || user?.name || "You"}
@@ -891,7 +900,7 @@ export default function CallRoom({ roomId }: { roomId: string }) {
 
         {/* side panel */}
         {panel !== "none" && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-white/10 bg-neutral-800">
+          <aside className="fixed inset-y-0 right-0 z-30 flex w-[88%] max-w-sm flex-col border-l border-white/10 bg-neutral-800 md:static md:z-auto md:w-80 md:max-w-none md:shrink-0">
             {panel === "people" ? (
               <div className="flex-1 space-y-3 overflow-auto p-3 text-sm">
                 <h2 className="font-semibold">Participants ({tileCount})</h2>

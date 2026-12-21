@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Hand, MicOff, Signal } from "lucide-react";
+import { Hand, MicOff, Signal, VideoOff } from "lucide-react";
 
 type Props = {
   stream: MediaStream | null;
@@ -84,6 +84,7 @@ export default function CallTile({
 
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-xs">
         {!micOn && <MicOff className="h-4 w-4 text-red-400" />}
+                {!camOn && !sharing && <VideoOff className="h-4 w-4 text-red-400" />} 
         <span className="truncate">
           {name}
           {isLocal ? " (You)" : ""}

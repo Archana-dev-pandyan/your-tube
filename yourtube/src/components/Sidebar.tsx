@@ -5,13 +5,21 @@ import { Button } from "./ui/button";
 import Channeldialogue from "./Channeldialogue";
 import { useUser } from "@/lib/AuthContext";
 
-const Sidebar = () => {
+const Sidebar = ({ open = false, onClose = () => {} }: { open?: boolean; onClose?: () => void }) => {
   const { user } = useUser();
 
   const [isdialogeopen, setisdialogeopen] = useState(false);
-  return (
-    <aside className="w-64 bg-white  border-r min-h-screen p-2">
-      <nav className="space-y-1">
+ return (
+    <>
+      {open && (
+        <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 overflow-y-auto border-r bg-white p-2 transition-transform duration-200 md:static md:z-auto md:min-h-screen md:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+<nav className="space-y-1" onClick={onClose}>
         <Link href="/">
           <Button variant="ghost" className="w-full justify-start">
             <Home className="w-5 h-5 mr-3" />
@@ -95,12 +103,12 @@ const Sidebar = () => {
         )}
       </nav>
       <Channeldialogue
-        isopen={isdialogeopen}
-        onclose={() => setisdialogeopen(false)}
-        mode="create"
-      />
-    </aside>
+          isopen={isdialogeopen}
+          onclose={() => setisdialogeopen(false)}
+          mode="create"
+        />
+      </aside>
+    </>
   );
-};
-
+}
 export default Sidebar;

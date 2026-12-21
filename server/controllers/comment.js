@@ -1,4 +1,3 @@
-import { franc } from "franc";
 import comment from "../Modals/comment.js";
 import users from "../Modals/Auth.js";
 import mongoose from "mongoose";
@@ -882,149 +881,117 @@ export const moderateCommentReport = async (req, res) => {
     });
   }
 };
+// ---------- translation helpers ----------
+const splitText = (text, max = 800) => {
+  const chunks = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest.trim()) chunks.push(rest);
+  return chunks;
+};
+
+// free web endpoint, detects the source language by itself
+const translateWithGoogle = async (text, target) => {
+  const url = new URL("https://translate.googleapis.com/translate_a/single");
+  url.searchParams.set("client", "gtx");
+  url.searchParams.set("sl", "auto");
+  url.searchParams.set("tl", target);
+  url.searchParams.set("dt", "t");
+  url.searchParams.set("q", text);
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`Google ${response.status}`);
+
+  const data = await response.json();
+  const translated = (data?.[0] || []).map((part) => part?.[0] || "").join("");
+  if (!translated.trim()) throw new Error("Empty translation");
+  return { translated, source: data?.[2] || null };
+};
+
+// fallback
+const translateWithMyMemory = async (text, target) => {
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("q", text);
+  url.searchParams.set("langpair", `Autodetect|${target}`);
+  url.searchParams.set("de", process.env.MAIL_FROM || "archupandyan@gmail.com");
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const data = await response.json();
+  const translated = data?.responseData?.translatedText || "";
+
+  if (!response.ok || Number(data?.responseStatus) !== 200 || !translated ||
+      translated.toUpperCase().includes("MYMEMORY WARNING")) {
+    throw new Error(`MyMemory ${data?.responseStatus}: ${data?.responseDetails || ""}`);
+  }
+  return { translated, source: null };
+};
+
 export const translateComment = async (req, res) => {
   try {
     const { id } = req.params;
     const { language } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        message: "Invalid comment ID",
-      });
+      return res.status(400).json({ message: "Invalid comment ID" });
     }
 
     const supportedLanguages = ["en", "hi", "mr", "fr", "es", "de"];
-
     if (!supportedLanguages.includes(language)) {
-      return res.status(400).json({
-        message: "Unsupported or missing target language",
-      });
+      return res.status(400).json({ message: "Unsupported or missing target language" });
     }
 
     const existingComment = await comment.findById(id);
-
     if (!existingComment || existingComment.status === "deleted") {
-      return res.status(404).json({
-        message: "Comment not found",
-      });
+      return res.status(404).json({ message: "Comment not found" });
+    }
+
+    // reuse a saved translation: no service call needed
+    const cached = existingComment.translations.find((t) => t.language === language);
+    if (cached) {
+      return res.status(200).json({ translatedText: cached.translatedText, language, cached: true });
     }
 
     const originalText = existingComment.commentbody.trim();
+    const chunks = splitText(originalText);
 
-    if (language === "en" && franc(originalText, { minLength: 3 }) === "eng") {
-      return res.status(200).json({
-        translatedText: originalText,
-        language,
-      });
-    }
+    let translatedText = "";
+    let sourceLanguage = null;
 
-    // Detect the original language.
-    const detectedLanguage = franc(originalText, { minLength: 3 });
-
-    console.log("Original comment:", originalText);
-    console.log("Detected language:", detectedLanguage);
-
-    const languageMap = {
-      eng: "en",
-      sco: "en",
-      hin: "hi",
-      mar: "mr",
-      fra: "fr",
-      spa: "es",
-      deu: "de",
-    };
-
-    const sourceLanguage = languageMap[detectedLanguage] || "Autodetect";
-
-    if (sourceLanguage === language) {
-      return res.status(200).json({
-        translatedText: originalText,
-        language,
-        cached: false,
-      });
-    }
-
-    // Reuse an existing cached translation.
-    const cachedTranslation = existingComment.translations.find(
-      (item) => item.language === language,
-    );
-
-    if (cachedTranslation) {
-      return res.status(200).json({
-        translatedText: cachedTranslation.translatedText,
-        language,
-        cached: true,
-      });
-    }
-
-    // Split text into chunks of at most 450 UTF-8 bytes.
-    // This keeps requests below MyMemory's 500-byte limit.
-    const chunks = [];
-    let currentChunk = "";
-
-    for (const character of originalText) {
-      if (Buffer.byteLength(currentChunk + character, "utf8") > 450) {
-        if (currentChunk) {
-          chunks.push(currentChunk);
+    try {
+      const parts = [];
+      for (const chunk of chunks) {
+        const r = await translateWithGoogle(chunk, language);
+        parts.push(r.translated);
+        sourceLanguage = sourceLanguage || r.source;
+      }
+      translatedText = parts.join(" ").trim();
+    } catch (primaryError) {
+      console.error("Primary translation failed:", primaryError.message);
+      try {
+        const parts = [];
+        for (const chunk of chunks) {
+          parts.push((await translateWithMyMemory(chunk, language)).translated);
         }
-        currentChunk = character;
-      } else {
-        currentChunk += character;
-      }
-    }
-
-    if (currentChunk) {
-      chunks.push(currentChunk);
-    }
-
-    // Translate each chunk using the detected source language.
-    const translatedChunks = [];
-
-    for (const chunk of chunks) {
-      const url = new URL("https://api.mymemory.translated.net/get");
-
-      url.searchParams.set("q", chunk);
-            // identifying yourself with an email raises the free daily limit
-      url.searchParams.set("de", process.env.MYMEMORY_EMAIL || process.env.MAIL_FROM || "archupandyan@gmail.com");
-      url.searchParams.set("langpair", `${sourceLanguage}|${language}`);
-
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(10000),
-      });
-
-      const data = await response.json();
-
-            const translated = data.responseData?.translatedText || "";
-      const quotaHit = translated.toUpperCase().includes("MYMEMORY WARNING");
-
-      if (!response.ok || Number(data.responseStatus) !== 200 || !translated || quotaHit) {
-        console.error("MyMemory failed:", response.status, data.responseStatus, data.responseDetails);
+        translatedText = parts.join(" ").trim();
+      } catch (fallbackError) {
+        console.error("Fallback translation failed:", fallbackError.message);
         return res.status(502).json({
-          message: "Translation service is busy right now. Please try again in a moment.",
-        });
-      } {
-        return res.status(502).json({
-          message: "Translation service failed. Please try again.",
+          message: "Translation is unavailable right now. Please try again in a moment.",
         });
       }
-
-      translatedChunks.push(translated);
     }
 
-    const translatedText = translatedChunks.join("");
-
-    if (!translatedText.trim()) {
-      return res.status(502).json({
-        message: "Translation returned an empty result.",
-      });
+    // already in the chosen language: show it as it is
+    if (sourceLanguage && sourceLanguage.split("-")[0] === language) {
+      return res.status(200).json({ translatedText: originalText, language, cached: false });
     }
 
-    // Save the successful translation in the existing cache.
-    existingComment.translations.push({
-      language,
-      translatedText,
-    });
-
+    existingComment.translations.push({ language, translatedText });
     await existingComment.save();
 
     return res.status(200).json({
@@ -1037,7 +1004,7 @@ export const translateComment = async (req, res) => {
   } catch (error) {
     console.error("Translation error:", error);
     return res.status(500).json({
-      message: "Translation is unavailable right now. Please try again.",
+      message: "Translation is unavailable right now. Please try again in a moment.",
     });
   }
 };

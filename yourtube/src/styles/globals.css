@@ -171,3 +171,8 @@ body {
   .dark .btn-ghost:hover { background-color: #2a2a2a; }
   .dark .btn-link { color: #60a5fa; }
 }
+
+.player-idle,
+.player-idle * {
+  cursor: none !important;
+}

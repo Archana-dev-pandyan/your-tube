@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
 import {
   Loader2,
   Maximize,
@@ -34,17 +33,14 @@ interface VideoPlayerProps {
   freeLimit?: { limit: number; watched: number } | null;
 }
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5000";
-
 const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
-const COMPLETE_PERCENT = 90; // configurable completion threshold
+const COMPLETE_PERCENT = 90; // watched % at which a video counts as completed
 const SAVE_EVERY_MS = 5000;
 const AUTOPLAY_SECONDS = 5;
 const CONTROLS_HIDE_MS = 3000;
-const BUTTON_SEEK = 10; // seconds, for the 10s buttons
-const ARROW_SEEK = 10; // seconds, for arrow keys
-const SHIFT_SEEK = 30; // seconds, for Shift + arrow keys
+const BUTTON_SEEK = 10;
+const ARROW_SEEK = 10;
+const SHIFT_SEEK = 30;
 
 const clamp = (n: number, min: number, max: number) =>
   Math.min(Math.max(n, min), max);
@@ -58,8 +54,6 @@ const fmt = (s: number) => {
     ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
     : `${m}:${String(sec).padStart(2, "0")}`;
 };
-
-
 
 export default function VideoPlayer({
   video,
@@ -75,10 +69,12 @@ export default function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaveRef = useRef(0);
   const resumeRef = useRef<number | null>(null);
   const draggingRef = useRef(false);
+  const lastActivityRef = useRef(Date.now());
+  const lastPointerRef = useRef({ x: -1, y: -1 });
+  const speedMenuRef = useRef(false);
   const actions = useRef<any>({});
 
   const [playing, setPlaying] = useState(false);
@@ -101,16 +97,21 @@ export default function VideoPlayer({
   const [subtitlesOn, setSubtitlesOn] = useState(false);
   const [quality, setQuality] = useState("");
   const [notice, setNotice] = useState("");
-    const lastMoveRef = useRef(0);
-  const [activity, setActivity] = useState(0);
-    const [limitReached, setLimitReached] = useState(
+  const [limitReached, setLimitReached] = useState(
     !!freeLimit && freeLimit.watched >= freeLimit.limit
   );
+
   const limitRef = useRef(limitReached);
   limitRef.current = limitReached;
+  speedMenuRef.current = showSpeedMenu;
 
   const videoUrl = mediaUrl(video?.filepath);
   const LS_KEY = `yt-progress-${video._id}`;
+
+  const flash = (text: string) => {
+    setNotice(text);
+    setTimeout(() => setNotice(""), 3500);
+  };
 
   // ---------- progress saving ----------
   const saveProgress = useCallback(async () => {
@@ -130,15 +131,14 @@ export default function VideoPlayer({
     }
   }, [user, video._id, LS_KEY]);
 
-  // ---------- load saved position ----------
+  // ---------- resume ----------
   const applyResume = () => {
     const v = videoRef.current;
     const pos = resumeRef.current;
-        if (v && pos && v.duration && pos > 1 && pos < v.duration - 1) {
+    if (v && pos && v.duration && pos > 1 && pos < v.duration - 1) {
       v.currentTime = pos;
       setCurrent(pos);
-      setNotice(`Resumed from ${fmt(pos)}`);
-      setTimeout(() => setNotice(""), 3000);
+      flash(`Resumed from ${fmt(pos)}`);
     }
     resumeRef.current = null;
   };
@@ -156,7 +156,7 @@ export default function VideoPlayer({
           if (res.data?.position) pos = res.data.position;
           if (res.data?.completed) setCompleted(true);
         } catch {
-          // fall back to the local value
+          /* fall back to the local value */
         }
       }
 
@@ -172,25 +172,7 @@ export default function VideoPlayer({
     };
   }, [video._id, user?._id]);
 
-  // Free plan: report watched time every 5 seconds and stop at the daily limit
-  useEffect(() => {
-    if (!freeLimit || !playing) return;
-    const timer = setInterval(async () => {
-      try {
-        const res = await axiosInstance.post("/video/watch-time", { seconds: 5 });
-        if (res.data.limitReached) {
-          videoRef.current?.pause();
-          setLimitReached(true);
-        }
-      } catch {
-        /* try again next tick */
-      }
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [freeLimit, playing]);
-
-
-  // save on leaving the page / switching videos
+  // save when leaving the page or switching videos
   useEffect(() => {
     const v = videoRef.current;
     return () => {
@@ -208,7 +190,7 @@ export default function VideoPlayer({
     };
   }, [video._id, user?._id]);
 
-    // restore saved volume and mute state
+  // restore saved volume and mute state
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -225,16 +207,40 @@ export default function VideoPlayer({
     setMuted(savedMuted);
   }, [videoUrl]);
 
-  // ---------- actions ----------
-    const showControls = () => {
+  // ---------- controls auto-hide ----------
+  const showControls = () => {
+    lastActivityRef.current = Date.now();
     setControlsVisible(true);
-    const now = Date.now();
-    if (now - lastMoveRef.current > 150) {
-      lastMoveRef.current = now;
-      setActivity((a) => a + 1); // restarts the idle timer below
-    }
   };
 
+  // the browser sends fake "mouse moved" events when the element under a still
+  // cursor changes, so only count real movement
+  const onPointerActivity = (e: React.MouseEvent) => {
+    const dx = Math.abs(e.clientX - lastPointerRef.current.x);
+    const dy = Math.abs(e.clientY - lastPointerRef.current.y);
+    if (dx < 3 && dy < 3) return;
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    showControls();
+  };
+
+  // one check every half second: hide after 3 s without activity while playing
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const v = videoRef.current;
+      if (!v || v.paused || v.ended) return;
+
+      if (draggingRef.current || speedMenuRef.current) {
+        lastActivityRef.current = Date.now();
+        return;
+      }
+      if (Date.now() - lastActivityRef.current >= CONTROLS_HIDE_MS) {
+        setControlsVisible(false);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, []);
+
+  // ---------- actions ----------
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
@@ -257,10 +263,11 @@ export default function VideoPlayer({
     v.muted = vol === 0;
     setVolume(vol);
     setMuted(vol === 0);
+    localStorage.setItem("yt-volume", String(vol));
     localStorage.setItem("yt-muted", String(vol === 0));
   };
 
-    const toggleMute = () => {
+  const toggleMute = () => {
     const v = videoRef.current;
     if (!v) return;
     v.muted = !v.muted;
@@ -283,8 +290,7 @@ export default function VideoPlayer({
 
   const stepSpeed = (direction: 1 | -1) => {
     const idx = SPEEDS.indexOf(speed);
-    const next = clamp(idx + direction, 0, SPEEDS.length - 1);
-    applySpeed(SPEEDS[next]);
+    applySpeed(SPEEDS[clamp(idx + direction, 0, SPEEDS.length - 1)]);
   };
 
   const toggleFullscreen = () => {
@@ -299,11 +305,10 @@ export default function VideoPlayer({
     else if (document.pictureInPictureEnabled) v.requestPictureInPicture().catch(() => {});
   };
 
-    const toggleSubtitles = () => {
+  const toggleSubtitles = () => {
     const v = videoRef.current;
     if (!v || v.textTracks.length === 0) {
-      setNotice("No subtitles available for this video");
-      setTimeout(() => setNotice(""), 3000);
+      flash("No subtitles available for this video");
       return;
     }
     const turnOn = !subtitlesOn;
@@ -312,7 +317,6 @@ export default function VideoPlayer({
     }
     setSubtitlesOn(turnOn);
   };
-  
 
   const goNext = () => {
     if (nextVideo && onNext) onNext();
@@ -327,7 +331,7 @@ export default function VideoPlayer({
   // ---------- keyboard shortcuts ----------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-          const target = e.target as HTMLElement | null;
+      const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       const isTyping =
         tag === "TEXTAREA" ||
@@ -341,10 +345,9 @@ export default function VideoPlayer({
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const a = actions.current;
-      const key = e.key;
       let handled = true;
 
-      switch (key) {
+      switch (e.key) {
         case " ":
         case "k":
         case "K":
@@ -416,7 +419,7 @@ export default function VideoPlayer({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // fullscreen + picture-in-picture state
+  // fullscreen and picture-in-picture state
   useEffect(() => {
     const onFs = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", onFs);
@@ -431,17 +434,10 @@ export default function VideoPlayer({
       document.removeEventListener("fullscreenchange", onFs);
       v?.removeEventListener("enterpictureinpicture", onEnterPip);
       v?.removeEventListener("leavepictureinpicture", onLeavePip);
-      if (hideTimer.current) clearTimeout(hideTimer.current);
     };
   }, []);
 
-    // hide controls after 3 s of no mouse activity, only while playing
-  useEffect(() => {
-    if (!playing || !controlsVisible || showSpeedMenu || dragging) return;
-    const t = setTimeout(() => setControlsVisible(false), CONTROLS_HIDE_MS);
-    return () => clearTimeout(t);
-  }, [playing, controlsVisible, showSpeedMenu, dragging, activity]);
-
+  // subtitle tracks that register after the metadata loads
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -461,6 +457,23 @@ export default function VideoPlayer({
     const t = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
     return () => clearTimeout(t);
   }, [countdown]);
+
+  // Free plan: report watched time every 5 seconds and stop at the daily limit
+  useEffect(() => {
+    if (!freeLimit || !playing) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await axiosInstance.post("/video/watch-time", { seconds: 5 });
+        if (res.data.limitReached) {
+          videoRef.current?.pause();
+          setLimitReached(true);
+        }
+      } catch {
+        /* try again next tick */
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [freeLimit, playing]);
 
   // ---------- video element events ----------
   const updateBuffered = () => {
@@ -501,17 +514,11 @@ export default function VideoPlayer({
     }
   };
 
-      if (limitRef.current) {
-      videoRef.current?.pause();
-      return;
-    }
-
   const onPlay = () => {
-        if (limitRef.current) {
+    if (limitRef.current) {
       videoRef.current?.pause();
       return;
     }
-
     setPlaying(true);
     setCountdown(null);
     // only one video may play at a time
@@ -565,11 +572,15 @@ export default function VideoPlayer({
     }
   };
 
-  const onTimelineUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.releasePointerCapture(e.pointerId);
+  const endDrag = () => {
     draggingRef.current = false;
     setDragging(false);
     showControls();
+  };
+
+  const onTimelineUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    endDrag();
   };
 
   const progressPct = duration ? (current / duration) * 100 : 0;
@@ -578,16 +589,17 @@ export default function VideoPlayer({
   const showUi = controlsVisible || !playing || showSpeedMenu || dragging;
 
   const btn =
-    "p-2 rounded-full text-white hover:bg-white/20 transition-colors flex items-center justify-center";
+    "p-1.5 sm:p-2 rounded-full text-white hover:bg-white/20 transition-colors flex items-center justify-center";
 
   return (
     <div
       ref={containerRef}
       className={`relative bg-black overflow-hidden select-none ${
         theater ? "" : "rounded-lg"
-      } ${showUi ? "" : "cursor-none"}`}
+      } ${showUi ? "" : "player-idle"}`}
       style={{ aspectRatio: isFullscreen ? "auto" : "16 / 9" }}
-      onMouseMove={showControls}
+      onMouseMove={onPointerActivity}
+      onTouchStart={showControls}
       onMouseLeave={() => {
         if (playing && !showSpeedMenu) setControlsVisible(false);
       }}
@@ -600,7 +612,7 @@ export default function VideoPlayer({
         playsInline
         preload="metadata"
         crossOrigin={video.subtitles?.length ? "anonymous" : undefined}
-                onClick={() => {
+        onClick={() => {
           setShowSpeedMenu(false);
           togglePlay();
         }}
@@ -627,7 +639,8 @@ export default function VideoPlayer({
         ))}
       </video>
 
-            {limitReached && (
+      {/* daily watch limit (Free plan) */}
+      {limitReached && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/90 p-6 text-center text-white">
           <p className="text-lg font-semibold">Daily watch limit reached</p>
           <p className="text-sm opacity-80">
@@ -657,7 +670,7 @@ export default function VideoPlayer({
       </div>
 
       {/* big play button when paused */}
-      {!playing && !loading && countdown === null && (
+      {!playing && !loading && countdown === null && !limitReached && (
         <button
           className="absolute inset-0 m-auto h-16 w-16 rounded-full bg-black/60 flex items-center justify-center"
           onClick={togglePlay}
@@ -697,12 +710,12 @@ export default function VideoPlayer({
 
       {/* controls */}
       <div
-        className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2 pt-10 transition-opacity duration-300 ${
+        className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 sm:px-3 pb-2 pt-10 transition-opacity duration-300 ${
           showUi ? "opacity-100" : "opacity-0 pointer-events-none"
         }`}
-                onMouseUp={(e) => (document.activeElement as HTMLElement | null)?.blur?.()}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
+        onMouseUp={() => (document.activeElement as HTMLElement | null)?.blur?.()}
       >
         {/* timeline */}
         <div
@@ -710,10 +723,8 @@ export default function VideoPlayer({
           className="relative h-4 flex items-center cursor-pointer group/timeline touch-none"
           onPointerDown={onTimelineDown}
           onPointerMove={onTimelineMove}
-                    onPointerCancel={() => {
-            draggingRef.current = false;
-            setDragging(false);
-          }}
+          onPointerUp={onTimelineUp}
+          onPointerCancel={endDrag}
           onPointerLeave={() => {
             if (!draggingRef.current) setHover(null);
           }}
@@ -737,7 +748,7 @@ export default function VideoPlayer({
           <div
             className="absolute bottom-6 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-1"
             style={{
-              left: hover ? clamp(hover.x, 85, hover.width - 85) : 0,
+              left: hover ? clamp(hover.x, 85, Math.max(hover.width - 85, 85)) : 0,
               visibility: hover ? "visible" : "hidden",
             }}
           >
@@ -755,7 +766,7 @@ export default function VideoPlayer({
         </div>
 
         {/* buttons row */}
-        <div className="flex items-center gap-1 text-white">
+        <div className="flex items-center gap-0.5 sm:gap-1 text-white">
           <button className={btn} onClick={togglePlay} title="Play / Pause (space, k)">
             {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
           </button>
@@ -785,15 +796,15 @@ export default function VideoPlayer({
               step={0.01}
               value={muted ? 0 : volume}
               onChange={(e) => changeVolume(Number(e.target.value))}
-              className="w-0 opacity-0 group-hover/volume:w-20 group-hover/volume:opacity-100 focus:w-20 focus:opacity-100 transition-all accent-white cursor-pointer"
+              className="hidden sm:block w-0 opacity-0 group-hover/volume:w-20 group-hover/volume:opacity-100 focus:w-20 focus:opacity-100 transition-all accent-white cursor-pointer"
               aria-label="Volume"
             />
           </div>
 
           {/* time */}
-          <span className="ml-2 text-xs tabular-nums whitespace-nowrap">
+          <span className="ml-1 sm:ml-2 text-[11px] sm:text-xs tabular-nums whitespace-nowrap">
             {fmt(current)} / {fmt(duration)}
-            <span className="hidden sm:inline opacity-70"> · -{fmt(duration - current)}</span>
+            <span className="hidden md:inline opacity-70"> · -{fmt(duration - current)}</span>
           </span>
 
           <div className="flex-1" />
@@ -807,7 +818,7 @@ export default function VideoPlayer({
           {/* speed */}
           <div className="relative">
             <button
-              className={`${btn} text-xs font-medium min-w-[2.5rem]`}
+              className={`${btn} text-xs font-medium min-w-[2.25rem]`}
               onClick={() => setShowSpeedMenu((s) => !s)}
               title="Playback speed (, and .)"
             >
@@ -841,7 +852,7 @@ export default function VideoPlayer({
           )}
 
           <button
-            className={`${btn} ${isPip ? "bg-white/30" : ""}`}
+            className={`${btn} hidden sm:flex ${isPip ? "bg-white/30" : ""}`}
             onClick={togglePip}
             title="Picture-in-Picture (p)"
           >
@@ -849,7 +860,7 @@ export default function VideoPlayer({
           </button>
 
           <button
-            className={`${btn} ${theater ? "bg-white/30" : ""}`}
+            className={`${btn} hidden md:flex ${theater ? "bg-white/30" : ""}`}
             onClick={() => onTheaterChange?.(!theater)}
             title="Theater mode (t)"
           >

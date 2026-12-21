@@ -17,7 +17,7 @@ import Channeldialogue from "./Channeldialogue";
 import { useRouter } from "next/router";
 import { useUser } from "@/lib/AuthContext";
 
-const Header = () => {
+const Header = ({ onMenuClick }: { onMenuClick?: () => void }) => {
  const { user, logout, handlegooglesignin, changeTheme } = useUser();
   // const user: any = {
   //   id: "1",
@@ -93,9 +93,9 @@ const Header = () => {
     }
   };
   return (
-    <header className="flex items-center justify-between px-4 py-2 bg-white border-b">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon">
+   <header className="flex items-center justify-between gap-2 px-2 sm:px-4 py-2 bg-white border-b">
+     <div className="flex items-center gap-1 sm:gap-4 shrink-0">
+        <Button variant="ghost" size="icon" onClick={onMenuClick}>
           <Menu className="w-6 h-6" />
         </Button>
         <Link href="/" className="flex items-center gap-1">
@@ -104,15 +104,15 @@ const Header = () => {
               <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
             </svg>
           </div>
-          <span className="text-xl font-medium">YourTube</span>
-          <span className="text-xs text-gray-400 ml-1">IN</span>
+          <span className="hidden sm:inline text-xl font-medium">YourTube</span>
+         <span className="hidden sm:inline text-xs text-gray-400 ml-1">IN</span>
         </Link>
       </div>
       <form
         onSubmit={handleSearch}
-        className="flex items-center gap-2 flex-1 max-w-2xl mx-4"
+       className="flex items-center gap-2 flex-1 min-w-0 max-w-2xl mx-1 sm:mx-4"
       >
-        <div className="flex flex-1">
+        <div className="flex flex-1 min-w-0">
           <Input
             type="search"
             placeholder="Search"
@@ -123,7 +123,7 @@ const Header = () => {
           />
           <Button
             type="submit"
-            className="rounded-r-full px-6 bg-gray-50 hover:bg-gray-100 text-gray-600 border border-l-0"
+            className="rounded-r-full px-3 sm:px-6 bg-gray-50 hover:bg-gray-100 text-gray-600 border border-l-0"
           >
             <Search className="w-5 h-5" />
           </Button>
@@ -139,7 +139,7 @@ const Header = () => {
           <Mic className="w-5 h-5" />
         </Button>
       </form>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         {user ? (
           <>
             
@@ -155,7 +155,7 @@ const Header = () => {
                 <Moon className="w-6 h-6" />
               )}
             </Button>
-                          <Link href="/call">
+                          <Link href="/call" className="hidden sm:block">
               <Button variant="ghost" size="icon" title="Video call">
                 <VideoIcon className="w-6 h-6" />
               </Button>
@@ -163,7 +163,7 @@ const Header = () => {
 
             <DropdownMenu onOpenChange={onBellOpen}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative" title="Notifications">
+                <Button variant="ghost" size="icon" className="relative hidden sm:inline-flex" title="Notifications">
                   <Bell className="w-6 h-6" />
                   {unread > 0 && (
                     <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-[10px] text-white">
