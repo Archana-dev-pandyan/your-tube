@@ -97,6 +97,67 @@ interface MentionUser {
   image?: string;
 }
 
+const splitForBrowser = (text: string, max: number) => {
+  const chunks: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest.trim()) chunks.push(rest);
+  return chunks;
+};
+
+// used when the server's translation services are blocked: runs from the visitor's own connection
+const translateInBrowser = async (text: string, target: string): Promise<string | null> => {
+  const clean = text.trim().slice(0, 1500);
+  if (!clean) return null;
+
+  // 1) Google's web endpoint
+  try {
+    const url =
+      "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=" +
+      encodeURIComponent(target) +
+      "&q=" +
+      encodeURIComponent(clean);
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      const out = (data?.[0] || []).map((p: any) => p?.[0] || "").join("");
+      if (out.trim()) return out;
+    }
+  } catch {
+    /* try the next service */
+  }
+
+  // 2) MyMemory (built for browser use, 500 characters per request)
+  try {
+    const parts: string[] = [];
+    for (const chunk of splitForBrowser(clean, 450)) {
+      const url =
+        "https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(chunk) +
+        "&langpair=Autodetect|" +
+        encodeURIComponent(target);
+      const res = await fetch(url);
+      const data = await res.json();
+      const out = data?.responseData?.translatedText || "";
+      if (
+        Number(data?.responseStatus) !== 200 ||
+        !out ||
+        out.toUpperCase().includes("MYMEMORY WARNING")
+      ) {
+        return null;
+      }
+      parts.push(out);
+    }
+    return parts.join(" ");
+  } catch {
+    return null;
+  }
+};
 const Comments = ({ videoId }: any) => {
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState("");
@@ -552,24 +613,31 @@ const Comments = ({ videoId }: any) => {
 
   // TRANSLATE COMMENT
   const handleTranslate = async (commentId: string) => {
-    try {
-      setTranslatingCommentId(commentId);
+  setTranslatingCommentId(commentId);
+  try {
+    const res = await axiosInstance.post(`/comment/translate/${commentId}`, {
+      language: selectedLanguage,
+    });
+    setTranslatedComments((prev) => ({ ...prev, [commentId]: res.data.translatedText }));
+  } catch (error: any) {
+    const original = comments.find((c) => c._id === commentId)?.commentbody;
+    const fallback =
+      error?.response?.data?.clientFallback && original
+        ? await translateInBrowser(original, selectedLanguage)
+        : null;
 
-      const res = await axiosInstance.post(`/comment/translate/${commentId}`, {
-        language: selectedLanguage,
-      });
-
-      setTranslatedComments((prev) => ({
-        ...prev,
-        [commentId]: res.data.translatedText,
-      }));
-    } catch (error) {
-      console.error("Translation error:", error);
-      alert("Unable to translate comment. Please try again.");
-    } finally {
-      setTranslatingCommentId(null);
+    if (fallback) {
+      setTranslatedComments((prev) => ({ ...prev, [commentId]: fallback }));
+    } else {
+      alert(
+        error?.response?.data?.message ||
+          "Unable to translate this comment right now. Please try again in a moment."
+      );
     }
-  };
+  } finally {
+    setTranslatingCommentId(null);
+  }
+};
   // LIKE / DISLIKE COMMENT
   const handleReaction = async (
     commentId: string,

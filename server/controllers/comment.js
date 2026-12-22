@@ -930,6 +930,7 @@ const translateWithMyMemory = async (text, target) => {
   }
   return { translated, source: null };
 };
+let serverTranslationPausedUntil = 0; // after a failure, skip the blocked services for 10 minutes
 
 export const translateComment = async (req, res) => {
   try {
@@ -955,6 +956,12 @@ export const translateComment = async (req, res) => {
     if (cached) {
       return res.status(200).json({ translatedText: cached.translatedText, language, cached: true });
     }
+        if (Date.now() < serverTranslationPausedUntil) {
+      return res.status(502).json({
+        message: "Translation is unavailable right now. Please try again in a moment.",
+        clientFallback: true,
+      });
+    }
 
     const originalText = existingComment.commentbody.trim();
     const chunks = splitText(originalText);
@@ -978,10 +985,12 @@ export const translateComment = async (req, res) => {
           parts.push((await translateWithMyMemory(chunk, language)).translated);
         }
         translatedText = parts.join(" ").trim();
-      } catch (fallbackError) {
+            } catch (fallbackError) {
         console.error("Fallback translation failed:", fallbackError.message);
+        serverTranslationPausedUntil = Date.now() + 10 * 60 * 1000;
         return res.status(502).json({
           message: "Translation is unavailable right now. Please try again in a moment.",
+          clientFallback: true,
         });
       }
     }
