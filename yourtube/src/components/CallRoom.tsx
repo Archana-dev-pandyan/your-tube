@@ -5,7 +5,7 @@ import { useRouter } from "next/router";
 import { Socket } from "socket.io-client";
 import {
   Circle, Copy, Hand, Lock, MessageSquare, Mic, MicOff, MonitorUp, Paperclip,
-  PhoneOff, RefreshCw, Send, Settings, Smile, Unlock, Users, Video, VideoOff,
+  PhoneOff, RefreshCw, Send, Settings, Smile, Unlock, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -899,8 +899,25 @@ export default function CallRoom({ roomId }: { roomId: string }) {
         </div>
 
         {/* side panel */}
-        {panel !== "none" && (
-          <aside className="fixed inset-y-0 right-0 z-30 flex w-[88%] max-w-sm flex-col border-l border-white/10 bg-neutral-800 md:static md:z-auto md:w-80 md:max-w-none md:shrink-0">
+               {panel !== "none" && (
+          <>
+            <div
+              className="fixed inset-0 z-20 bg-black/50 md:hidden"
+              onClick={() => openPanel(panel)}
+            />
+            <aside className="fixed inset-y-0 right-0 z-30 flex w-[88%] max-w-sm flex-col border-l border-white/10 bg-neutral-800 md:static md:z-auto md:w-80 md:max-w-none md:shrink-0">
+              <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 md:hidden">
+                <span className="text-sm font-semibold">
+                  {panel === "people" ? "Participants" : "Chat"}
+                </span>
+                <button
+                  className="rounded-full p-1.5 hover:bg-white/20"
+                  onClick={() => openPanel(panel)}
+                  aria-label="Close panel"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             {panel === "people" ? (
               <div className="flex-1 space-y-3 overflow-auto p-3 text-sm">
                 <h2 className="font-semibold">Participants ({tileCount})</h2>
@@ -1027,7 +1044,8 @@ export default function CallRoom({ roomId }: { roomId: string }) {
                 </form>
               </div>
             )}
-          </aside>
+                      </aside>
+          </>
         )}
       </div>
 
