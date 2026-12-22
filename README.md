@@ -2,7 +2,7 @@
 
 A full-stack YouTube-style video platform built during training, extended with six internship features.
 
-- **Live site:** <your Vercel production URL>
+- **Live site:** https://your-tube-iota.vercel.app/
 - **Repository:** https://github.com/Archana-dev-pandyan/your-tube
 - **Author:** Archana Shankar Pandyan
 
