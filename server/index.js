@@ -27,7 +27,7 @@ const __dirname = path.dirname(__filename);
 
 const uploadsPath = path.join(__dirname, "uploads");
 
-console.log("Uploads folder:", uploadsPath);
+
 
 app.use(cors());
 app.use(express.json({ limit: "30mb", extended: true }));
@@ -38,11 +38,8 @@ import fs from "fs";
 const videoFile =
   "1793269711723-2025-06-25T06-09-29.296Z-vdo.mp4";
 
-console.log("Uploads folder:", uploadsPath);
-console.log(
-  "Old video exists:",
-  fs.existsSync(path.join(uploadsPath, videoFile))
-);
+
+
 app.get("/", (req, res) => {
   res.send("You tube backend is working");
 });
