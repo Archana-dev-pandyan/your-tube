@@ -7,3 +7,4 @@ dist/
 build/
 server/uploads/*
 !server/uploads/.gitkeep
+!.env.example
